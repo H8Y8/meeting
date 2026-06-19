@@ -966,6 +966,23 @@ function getSpeakerColor(name) {
 function app() {
   return {
     tab: 'transcript',
+    get currentStage() {
+      if (!this.currentMeetingId) return 0;
+      const status = this.currentMeeting?.status;
+      if (status === 'uploaded') return 2;
+      if (status === 'processing' || this.pipelineStatus === 'running') return 2;
+      if (status === 'error') return 2;
+      if (status !== 'done') return 0;
+      if (!this.speakerMapping) return 3;
+      const detected = this.detectedSpeakers || [];
+      const unfilled = detected.some(spk =>
+        (this.speakerMapping[spk] || '').trim() === ''
+        && !this.skippedSpeakers.includes(spk)
+      );
+      if (unfilled) return 3;
+      if (!this.hasSummary) return 4;
+      return 5;
+    },
     tabs: [
       { id: 'control',    label: '控制台' },
       { id: 'transcript', label: '逐字稿' },
@@ -994,6 +1011,10 @@ function app() {
     detectedSpeakers: [],
     speakerMapping: null,
     speakerSaveMsg: '',
+    // P0 stepper + speaker mapping state
+    STAGE_LABELS: ['上傳音檔', '執行 Pipeline', '校正講者', 'AI 分析', '查看結果'],
+    hasSummary: false,
+    skippedSpeakers: [],
     // AI Analysis
     analysisStatus: 'idle',
     analysisLog: [],
@@ -1129,7 +1150,7 @@ function app() {
         this.currentMeetingId = this.meetings[0]?.id || null;
         localStorage.setItem('lastMeetingId', this.currentMeetingId || '');
         if (this.currentMeetingId) await this.loadResults();
-        else { this.meeting = {}; this.summaryHtml = ''; this.todos = []; this.decisions = []; this.risks = []; }
+        else { this.meeting = {}; this.summaryHtml = ''; this.hasSummary = false; this.todos = []; this.decisions = []; this.risks = []; }
       }
     },
 
@@ -1293,8 +1314,41 @@ function app() {
       this.allTodos = await fetch('/api/tracking/todos').then(r => r.json());
     },
 
+    speakerSamples(spk) {
+      const segs = this.meeting?.segments;
+      if (!Array.isArray(segs)) return [];
+      const filler = /^(嗯+|對+|喔+|啊+|是+|好+|對阿+|對啊+|嗯嗯+)[\s。、,，.！!？?]*$/;
+      return segs
+        .filter(s => s.speaker === spk)
+        .filter(s => (s.text || '').trim().length >= 5)
+        .filter(s => !filler.test((s.text || '').trim()))
+        .slice()
+        .sort((a, b) => (b.text?.length || 0) - (a.text?.length || 0))
+        .slice(0, 3)
+        .sort((a, b) => a.start - b.start);
+    },
+
+    toggleSkipSpeaker(spk) {
+      const i = this.skippedSpeakers.indexOf(spk);
+      if (i >= 0) this.skippedSpeakers.splice(i, 1);
+      else this.skippedSpeakers.push(spk);
+      if (this.currentMeetingId) {
+        localStorage.setItem(
+          `skipped_speakers_${this.currentMeetingId}`,
+          JSON.stringify(this.skippedSpeakers)
+        );
+      }
+    },
+
     async loadSpeakers() {
       if (!this.currentMeetingId) return;
+      // Load skipped-speakers from localStorage for this meeting
+      try {
+        const raw = localStorage.getItem(`skipped_speakers_${this.currentMeetingId}`);
+        this.skippedSpeakers = raw ? JSON.parse(raw) : [];
+      } catch (_) {
+        this.skippedSpeakers = [];
+      }
       try {
         const data = await fetch(`/api/meetings/${this.currentMeetingId}/speakers`).then(r => r.json());
         this.detectedSpeakers = data.detected_speakers || [];
@@ -1453,6 +1507,7 @@ function app() {
       }
       this.meeting = meetRes;
       this.summaryHtml = marked.parse(sumRes.content || '');
+      this.hasSummary = !!(sumRes && typeof sumRes.content === 'string' && sumRes.content.trim().length > 0);
       this.todos = todRes;
       this.decisions = decRes;
       this.risks = rskRes;
