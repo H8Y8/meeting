@@ -1,0 +1,23 @@
+# Core ASR
+qwen-asr==0.0.6
+transformers==4.57.6
+torch==2.11.0
+torchaudio==2.11.0
+
+# Diarization
+pyannote.audio==4.0.4
+
+# VAD
+silero-vad==6.2.1
+
+# Web
+fastapi>=0.115.0
+uvicorn>=0.34.0
+python-multipart>=0.0.20
+
+# Utils
+python-dotenv==1.2.2
+pyyaml==6.0.3
+numpy==2.4.4
+soundfile==0.13.1
+opencc-python-reimplemented==0.1.7

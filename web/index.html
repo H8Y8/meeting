@@ -1,0 +1,1525 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MeetScribe</title>
+  <link rel="icon" type="image/png" href="favicon.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'sans-serif'],
+            mono: ['"Fira Code"', 'monospace'],
+          },
+          colors: {
+            brand: { 50:'#f5f3ff', 100:'#ede9fe', 200:'#ddd6fe', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8', 800:'#1e40af', 900:'#1e3a8a' },
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .prose h1 { font-size: 1.5rem; font-weight: 700; margin-bottom: 0.75rem; color: #1e3a8a; }
+    .prose h2 { font-size: 1.25rem; font-weight: 600; margin-top: 1.5rem; margin-bottom: 0.5rem; color: #1e40af; border-bottom: 1px solid #dbeafe; padding-bottom: 0.25rem; }
+    .prose h3 { font-size: 1.1rem; font-weight: 600; margin-top: 1.25rem; margin-bottom: 0.4rem; color: #334155; }
+    .prose p { margin-bottom: 0.75rem; line-height: 1.75; }
+    .prose ul, .prose ol { margin-left: 1.25rem; margin-bottom: 0.75rem; }
+    .prose li { margin-bottom: 0.25rem; line-height: 1.65; }
+    .prose strong { color: #1e40af; }
+    .prose hr { margin: 1.25rem 0; border-color: #e2e8f0; }
+    .seg-dimmed { opacity: 0.45; transition: opacity 0.3s; }
+    .seg-dimmed:hover { opacity: 0.8; }
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+    /* Focus visible */
+    button:focus-visible, a:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+      outline: 2px solid #2563eb;
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    /* Tab scroll fade hints */
+    .tab-scroll {
+      -webkit-mask-image: linear-gradient(to right, transparent 0, black 1rem, black calc(100% - 1rem), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0, black 1rem, black calc(100% - 1rem), transparent 100%);
+    }
+    .tab-scroll:not(.scrolled-start) { -webkit-mask-image: none; mask-image: none; }
+    /* Skeleton pulse */
+    .skeleton {
+      background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+      background-size: 200% 100%;
+      animation: skeleton-pulse 1.5s ease-in-out infinite;
+      border-radius: 0.5rem;
+    }
+    @keyframes skeleton-pulse {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    /* Animated progress bar stripes */
+    .progress-bar-animated {
+      background-image: linear-gradient(
+        -45deg,
+        rgba(255,255,255,0.2) 25%,
+        transparent 25%,
+        transparent 50%,
+        rgba(255,255,255,0.2) 50%,
+        rgba(255,255,255,0.2) 75%,
+        transparent 75%,
+        transparent
+      );
+      background-size: 1rem 1rem;
+      animation: progress-stripes 0.6s linear infinite;
+    }
+    @keyframes progress-stripes {
+      0% { background-position: 1rem 0; }
+      100% { background-position: 0 0; }
+    }
+    /* Hide scrollbar on tab nav */
+    .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
+    .scrollbar-none::-webkit-scrollbar { display: none; }
+    /* Step connector line */
+    .step-connector {
+      position: absolute;
+      top: 50%;
+      left: calc(50% + 14px);
+      right: calc(-50% + 14px);
+      height: 2px;
+      transform: translateY(-50%);
+    }
+  </style>
+</head>
+<body class="bg-[#F5F3FF] text-slate-800 font-sans antialiased" x-data="app()" x-init="init()" x-cloak>
+
+  <!-- Header -->
+  <header class="sticky top-0 z-50 bg-white/90 backdrop-blur border-b border-slate-200">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+      <div class="flex items-center justify-between">
+        <!-- Left: Logo + Meeting Selector -->
+        <div class="flex items-center gap-3 relative" x-data="{ showPicker: false }" @click.outside="showPicker = false">
+          <div class="w-8 h-8 rounded-lg bg-brand-800 flex items-center justify-center flex-shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
+          </div>
+          <button
+            @click="showPicker = !showPicker"
+            aria-label="切換會議場次"
+            :aria-expanded="showPicker"
+            class="flex items-center gap-2 px-2 py-1 -ml-1 rounded-lg hover:bg-slate-100 active:scale-[0.98] transition-all cursor-pointer select-none"
+          >
+            <div class="text-left min-w-0">
+              <div class="text-sm font-bold text-brand-900 truncate max-w-[200px] sm:max-w-[300px]"
+                x-text="currentMeeting.title || 'Meeting Insight'"
+              ></div>
+              <div x-show="currentMeeting.created" class="text-[11px] text-slate-400 leading-none mt-0.5" x-text="currentMeeting.created"></div>
+            </div>
+            <svg class="w-4 h-4 text-slate-400 flex-shrink-0 transition-transform duration-200" :class="showPicker ? 'rotate-180' : ''" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+
+          <!-- Meeting Dropdown -->
+          <div
+            x-show="showPicker"
+            x-transition:enter="transition ease-out duration-150"
+            x-transition:enter-start="opacity-0 -translate-y-1"
+            x-transition:enter-end="opacity-100 translate-y-0"
+            x-transition:leave="transition ease-in duration-100"
+            x-transition:leave-start="opacity-100 translate-y-0"
+            x-transition:leave-end="opacity-0 -translate-y-1"
+            class="absolute top-full left-0 mt-2 w-80 bg-white rounded-xl border border-slate-200 shadow-xl z-[60] overflow-hidden"
+          >
+            <div class="px-3 pt-3 pb-2 border-b border-slate-100">
+              <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">會議場次</div>
+            </div>
+            <div class="max-h-72 overflow-y-auto py-1">
+              <template x-for="m in meetings" :key="m.id">
+                <button
+                  @click="selectMeeting(m.id); showPicker = false"
+                  :class="currentMeetingId === m.id
+                    ? 'bg-brand-50 border-l-2 border-l-brand-600'
+                    : 'border-l-2 border-l-transparent hover:bg-slate-50'"
+                  class="w-full text-left px-4 py-2.5 transition-colors cursor-pointer"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex-1 min-w-0">
+                      <div class="text-sm font-medium text-slate-800 truncate" x-text="m.title || m.audio_file"></div>
+                      <div class="text-[11px] text-slate-400 mt-0.5" x-text="m.created"></div>
+                    </div>
+                    <span
+                      :class="{
+                        'bg-emerald-100 text-emerald-700': m.status === 'done',
+                        'bg-amber-100 text-amber-700': m.status === 'processing',
+                        'bg-red-100 text-red-700': m.status === 'error',
+                        'bg-slate-100 text-slate-500': m.status === 'uploaded',
+                      }"
+                      class="text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
+                      x-text="{ done: '已完成', processing: '處理中', error: '錯誤', uploaded: '待處理' }[m.status] || m.status"
+                    ></span>
+                  </div>
+                </button>
+              </template>
+              <div x-show="meetings.length === 0" class="px-4 py-6 text-center text-xs text-slate-400">尚無會議紀錄</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Status indicators -->
+        <div class="flex items-center gap-3">
+          <span x-show="pipelineStatus === 'running'" class="flex items-center gap-1.5 text-amber-600 text-xs font-medium">
+            <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+            <span class="hidden sm:inline">Pipeline 執行中</span>
+          </span>
+          <span x-show="analysisStatus === 'running'" class="flex items-center gap-1.5 text-violet-600 text-xs font-medium">
+            <span class="w-2 h-2 rounded-full bg-violet-500 animate-pulse"></span>
+            <span class="hidden sm:inline">AI 分析中</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+
+    <!-- Tabs -->
+    <nav class="flex gap-1 bg-slate-100 rounded-xl p-1 mb-6 overflow-x-auto scrollbar-none" role="tablist">
+      <template x-for="t in tabs" :key="t.id">
+        <button
+          @click="switchTab(t.id)"
+          :class="tab === t.id ? 'bg-white text-brand-800 shadow-sm font-semibold' : 'text-slate-500 hover:text-slate-700'"
+          class="px-4 py-2 rounded-lg text-sm whitespace-nowrap transition-all duration-200 cursor-pointer"
+          role="tab"
+          :aria-selected="tab === t.id"
+          x-text="t.label"
+        ></button>
+      </template>
+    </nav>
+
+    <!-- Tab: 控制台 -->
+    <div x-show="tab === 'control'" x-transition>
+      <div class="max-w-3xl mx-auto space-y-6">
+
+        <!-- Section: 資料管理 -->
+        <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">資料管理</div>
+
+        <!-- Upload -->
+        <div class="bg-white rounded-xl border border-slate-200 p-6">
+          <h2 class="text-sm font-semibold text-slate-800 mb-4">新增會議</h2>
+          <label class="flex flex-col items-center justify-center w-full h-28 border-2 border-dashed border-slate-300 rounded-lg hover:border-brand-500 transition-colors cursor-pointer bg-slate-50">
+            <svg class="w-7 h-7 text-slate-400 mb-2" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/></svg>
+            <span class="text-sm text-slate-500">上傳音檔（.m4a / .mp3 / .wav）</span>
+            <input type="file" class="hidden" accept="audio/*,.m4a,.mp4" @change="uploadFile($event)">
+          </label>
+          <p class="text-xs text-slate-400 mt-2" x-text="uploadProgress"></p>
+        </div>
+
+        <!-- Meeting List -->
+        <div class="bg-white rounded-xl border border-slate-200 p-6">
+          <h2 class="text-sm font-semibold text-slate-800 mb-4">會議紀錄</h2>
+          <div x-show="meetings.length === 0" class="text-sm text-slate-400 text-center py-8">尚無會議紀錄，請先上傳音檔</div>
+          <div class="space-y-2">
+            <template x-for="m in meetings" :key="m.id">
+              <div
+                @click="selectMeeting(m.id)"
+                :class="currentMeetingId === m.id ? 'border-brand-500 bg-brand-50/50 ring-1 ring-brand-200' : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'"
+                class="border rounded-lg p-4 transition-all cursor-pointer"
+              >
+                <div class="flex items-center justify-between">
+                  <div class="flex-1 min-w-0">
+                    <h3 class="text-sm font-semibold text-slate-800 truncate" x-text="m.title || m.audio_file"></h3>
+                    <div class="flex items-center gap-3 mt-1 text-xs text-slate-400">
+                      <span x-text="m.created"></span>
+                      <span x-text="m.audio_file"></span>
+                    </div>
+                  </div>
+                  <div class="flex items-center gap-2 flex-shrink-0 ml-3">
+                    <span
+                      :class="{
+                        'bg-emerald-100 text-emerald-700': m.status === 'done',
+                        'bg-amber-100 text-amber-700': m.status === 'processing',
+                        'bg-red-100 text-red-700': m.status === 'error',
+                        'bg-slate-100 text-slate-500': m.status === 'uploaded',
+                      }"
+                      class="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                      x-text="{ done: '已完成', processing: '處理中', error: '錯誤', uploaded: '待處理' }[m.status] || m.status"
+                    ></span>
+                    <button
+                      @click.stop="deleteMeeting(m.id)"
+                      aria-label="刪除會議"
+                      class="text-slate-300 hover:text-red-500 transition-colors cursor-pointer p-1"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- Section: 語音處理 Pipeline -->
+        <div x-show="currentMeetingId" class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider pt-2">語音處理</div>
+
+        <!-- Pipeline: Config + Progress merged -->
+        <div x-show="currentMeetingId" class="bg-white rounded-xl border border-slate-200 p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-sm font-semibold text-slate-800">執行 Pipeline</h2>
+            <template x-if="pipelineStatus === 'running' && activeStepLabel">
+              <span class="text-xs text-brand-700 font-semibold bg-brand-50 px-2.5 py-1 rounded-full flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-brand-500 animate-pulse"></span>
+                <span x-text="activeStepLabel"></span>
+              </span>
+            </template>
+            <span
+              x-show="pipelineStatus === 'done' || pipelineStatus === 'error'"
+              :class="{ 'text-emerald-600': pipelineStatus === 'done', 'text-red-600': pipelineStatus === 'error' }"
+              class="text-xs font-semibold"
+              x-text="{ done: '完成', error: '錯誤' }[pipelineStatus]"
+            ></span>
+          </div>
+
+          <!-- Controls row -->
+          <div class="flex items-end gap-4 mb-4" x-show="pipelineStatus !== 'running'">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">講者數量</label>
+              <div class="flex items-center gap-2">
+                <input type="number" x-model.number="numSpeakers" min="0" max="20" class="w-20 px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <span class="text-xs text-slate-400">0 = 自動</span>
+              </div>
+            </div>
+            <button
+              @click="startPipeline()"
+              :disabled="pipelineStatus === 'running'"
+              class="px-5 py-2.5 bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            >開始執行</button>
+          </div>
+
+          <!-- Running controls -->
+          <div x-show="pipelineStatus === 'running'" class="flex items-center gap-3 mb-4">
+            <span class="text-sm text-amber-600 font-semibold flex items-center gap-2">
+              <svg class="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+              執行中...
+            </span>
+            <button
+              @click="stopPipeline()"
+              class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            >停止</button>
+          </div>
+
+          <!-- Progress section (inline, appears when pipeline has run) -->
+          <div x-show="pipelineStatus === 'running' || pipelineStatus === 'done' || pipelineStatus === 'error'">
+            <!-- Progress bar -->
+            <div class="relative w-full h-5 bg-slate-100 rounded-full mb-5 overflow-hidden">
+              <div
+                class="h-full rounded-full transition-all duration-700 ease-out"
+                :class="{
+                  'bg-brand-600 progress-bar-animated': pipelineStatus === 'running',
+                  'bg-emerald-500': pipelineStatus === 'done',
+                  'bg-red-500': pipelineStatus === 'error',
+                }"
+                :style="`width: ${pipelineProgress}%`"
+              ></div>
+              <span
+                class="absolute inset-0 flex items-center justify-center text-xs font-bold"
+                :class="pipelineProgress > 45 ? 'text-white' : 'text-slate-600'"
+                x-text="`${pipelineProgress}%`"
+              ></span>
+            </div>
+
+            <!-- Steps with connector lines -->
+            <div class="grid grid-cols-4 sm:grid-cols-8 gap-1 mb-5">
+              <template x-for="(step, i) in pipelineSteps" :key="i">
+                <div class="flex flex-col items-center gap-1.5 relative">
+                  <div
+                    x-show="i < pipelineSteps.length - 1"
+                    class="step-connector"
+                    :class="{
+                      'bg-emerald-300': pipelineSteps[i+1]?.status === 'done' || pipelineSteps[i+1]?.status === 'active',
+                      'bg-slate-200': pipelineSteps[i+1]?.status === 'pending' || pipelineSteps[i+1]?.status === 'error',
+                    }"
+                  ></div>
+                  <div
+                    :class="{
+                      'bg-emerald-500 text-white scale-100': step.status === 'done',
+                      'bg-brand-600 text-white ring-4 ring-brand-100 scale-110': step.status === 'active',
+                      'bg-slate-100 text-slate-400 scale-100': step.status === 'pending',
+                      'bg-red-500 text-white ring-4 ring-red-100 scale-100': step.status === 'error',
+                    }"
+                    class="w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-bold transition-all duration-500 relative z-10"
+                  >
+                    <svg x-show="step.status === 'done'" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    <svg x-show="step.status === 'active'" class="w-4 h-4 animate-spin" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" d="M12 3a9 9 0 019 9" /></svg>
+                    <span x-show="step.status === 'pending'" x-text="i + 1"></span>
+                    <svg x-show="step.status === 'error'" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                  </div>
+                  <span
+                    class="text-[11px] text-center leading-tight transition-all duration-300"
+                    :class="{
+                      'text-brand-700 font-bold': step.status === 'active',
+                      'text-emerald-600 font-medium': step.status === 'done',
+                      'text-red-600 font-medium': step.status === 'error',
+                      'text-slate-400': step.status === 'pending',
+                    }"
+                    x-text="step.label"
+                  ></span>
+                </div>
+              </template>
+            </div>
+
+            <!-- Log (collapsible) -->
+            <details class="group">
+              <summary class="text-xs text-slate-400 cursor-pointer hover:text-slate-600 select-none">
+                <span class="group-open:hidden">顯示詳細 Log</span>
+                <span class="hidden group-open:inline">隱藏 Log</span>
+              </summary>
+              <div class="mt-3 bg-slate-900 rounded-lg p-4 font-mono text-xs text-slate-300 space-y-0.5 max-h-48 overflow-y-auto">
+                <template x-for="(line, i) in pipelineLog" :key="i">
+                  <div x-text="line" class="leading-relaxed"></div>
+                </template>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- Speaker Mapping (after pipeline done) -->
+        <div x-show="currentMeetingId && currentMeeting.status === 'done'" class="bg-white rounded-xl border border-slate-200 p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-sm font-semibold text-slate-800">講者名稱設定</h2>
+            <button
+              @click="loadSpeakers()"
+              class="text-xs text-brand-600 hover:text-brand-800 cursor-pointer"
+            >重新載入</button>
+          </div>
+          <div x-show="!speakerMapping" class="text-sm text-slate-400 text-center py-4">請先執行 Pipeline</div>
+          <div x-show="speakerMapping" class="space-y-3">
+            <template x-for="spk in detectedSpeakers" :key="spk">
+              <div class="flex items-center gap-3">
+                <span class="w-28 text-xs font-mono text-slate-500 flex-shrink-0" x-text="spk"></span>
+                <svg class="w-4 h-4 text-slate-300 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 8l4 4m0 0l-4 4m4-4H3"/></svg>
+                <input
+                  type="text"
+                  :value="speakerMapping[spk] || ''"
+                  @input="speakerMapping[spk] = $event.target.value"
+                  class="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  placeholder="輸入真實姓名"
+                >
+              </div>
+            </template>
+            <div class="flex gap-3 pt-3">
+              <button
+                @click="saveSpeakers()"
+                class="px-4 py-2 bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+              >儲存</button>
+              <span x-show="speakerSaveMsg" class="text-xs text-emerald-600 self-center" x-text="speakerSaveMsg"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section: AI 分析 -->
+        <div x-show="currentMeetingId && (currentMeeting.status === 'done' || currentMeeting.status === 'processing')" class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider pt-2">AI 分析</div>
+
+        <!-- AI Analysis + Config merged -->
+        <div x-show="currentMeetingId && (currentMeeting.status === 'done' || currentMeeting.status === 'processing')" class="bg-white rounded-xl border border-slate-200 p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-sm font-semibold text-slate-800">AI 會議分析</h2>
+            <div class="flex items-center gap-2">
+              <span class="text-[11px] text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full" x-text="aiConfig.provider?.toUpperCase() + ' / ' + (aiConfig.model || '').split('/').pop()"></span>
+              <template x-if="analysisStatus === 'running'">
+                <span class="text-xs text-amber-600 font-semibold flex items-center gap-1.5">
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+                  分析中
+                </span>
+              </template>
+            </div>
+          </div>
+
+          <!-- Action buttons -->
+          <div class="flex items-center gap-3 mb-4">
+            <button
+              @click="startAnalysis()"
+              :disabled="analysisStatus === 'running' || pipelineStatus === 'running'"
+              :class="analysisStatus === 'running' || pipelineStatus === 'running' ? 'bg-slate-300 cursor-not-allowed' : 'bg-violet-600 hover:bg-violet-700 cursor-pointer'"
+              class="px-5 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors flex items-center gap-2"
+            >
+              <svg x-show="analysisStatus !== 'running'" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.455 2.456L21.75 6l-1.036.259a3.375 3.375 0 00-2.455 2.456z"/></svg>
+              <svg x-show="analysisStatus === 'running'" class="w-4 h-4 animate-spin" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+              <span x-text="analysisStatus === 'running' ? '分析中...' : '開始 AI 分析'"></span>
+            </button>
+            <button
+              x-show="analysisStatus === 'running'"
+              @click="stopAnalysis()"
+              class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+            >停止</button>
+          </div>
+
+          <!-- Analysis progress -->
+          <div x-show="analysisStatus === 'running' || analysisStatus === 'done' || analysisStatus === 'error'" class="mb-4">
+            <div x-show="analysisStatus === 'running'" class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full bg-violet-500 rounded-full progress-bar-animated" style="width: 100%"></div>
+            </div>
+            <div x-show="analysisStatus === 'done'" class="text-xs text-emerald-600 font-semibold mt-1">分析完成</div>
+            <div x-show="analysisStatus === 'error'" class="text-xs text-red-600 font-semibold mt-1">分析失敗</div>
+            <details class="mt-2 group" x-show="analysisLog.length > 0">
+              <summary class="text-xs text-slate-400 cursor-pointer hover:text-slate-600 select-none">
+                <span class="group-open:hidden">顯示分析 Log</span>
+                <span class="hidden group-open:inline">隱藏 Log</span>
+              </summary>
+              <div class="mt-2 bg-slate-900 rounded-lg p-3 font-mono text-[11px] text-slate-300 max-h-36 overflow-y-auto">
+                <template x-for="(line, i) in analysisLog" :key="i">
+                  <div x-text="line" class="leading-relaxed"></div>
+                </template>
+              </div>
+            </details>
+          </div>
+
+          <!-- Collapsible AI config -->
+          <details class="group border-t border-slate-100 pt-4">
+            <summary class="text-xs font-medium text-slate-500 cursor-pointer hover:text-slate-700 select-none flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              模型設定
+              <span x-show="aiConfigSaved" class="text-emerald-600 ml-1">- 已儲存</span>
+            </summary>
+            <div class="mt-4 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-600 mb-1">服務提供商</label>
+                <div class="flex gap-2">
+                  <template x-for="p in ['nvidia', 'groq', 'claude']" :key="p">
+                    <button
+                      @click="aiConfig.provider = p; if (p !== 'claude') { aiConfig.base_url = aiProviderPresets[p]?.base_url; aiConfig.model = aiProviderPresets[p]?.model; }"
+                      :class="aiConfig.provider === p ? 'bg-brand-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+                      class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                      x-text="{ nvidia: 'NVIDIA NIM', groq: 'Groq', claude: 'Claude CLI' }[p]"
+                    ></button>
+                  </template>
+                </div>
+              </div>
+              <div x-show="aiConfig.provider !== 'claude'">
+                <label class="block text-xs font-medium text-slate-600 mb-1">API Key</label>
+                <input
+                  type="password"
+                  x-model="aiConfig.api_key"
+                  class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                  :placeholder="aiConfig.provider === 'nvidia' ? 'nvapi-...' : 'gsk_...'"
+                >
+              </div>
+              <div x-show="aiConfig.provider !== 'claude'">
+                <label class="block text-xs font-medium text-slate-600 mb-1">模型</label>
+                <input
+                  type="text"
+                  x-model="aiConfig.model"
+                  class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                <div class="text-[11px] text-slate-400 mt-1" x-show="aiConfig.provider === 'nvidia'">推薦：qwen/qwen3.5-397b-a17b、qwen/qwen3.5-122b-a10b、deepseek-ai/deepseek-v3.2</div>
+                <div class="text-[11px] text-slate-400 mt-1" x-show="aiConfig.provider === 'groq'">推薦：qwen-qwq-32b、llama-3.3-70b-versatile</div>
+              </div>
+              <div x-show="aiConfig.provider === 'claude'" class="text-xs text-slate-500 bg-slate-50 rounded-lg p-3">
+                使用本機 Claude Code CLI 分析（需要在 tmux 中有執行中的 claude code）
+              </div>
+              <div x-show="aiConfig.provider !== 'claude'" class="flex items-center gap-3">
+                <button
+                  @click="saveAiConfig()"
+                  class="px-4 py-2 bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                >儲存設定</button>
+                <button
+                  @click="testAiConnection()"
+                  :disabled="aiTesting"
+                  :class="aiTesting ? 'bg-slate-200 cursor-not-allowed' : 'bg-white hover:bg-slate-50 cursor-pointer'"
+                  class="px-4 py-2 border border-slate-300 text-sm font-medium text-slate-700 rounded-lg transition-colors flex items-center gap-1.5"
+                >
+                  <svg x-show="aiTesting" class="w-3.5 h-3.5 animate-spin" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+                  <span x-text="aiTesting ? '測試中...' : '測試連線'"></span>
+                </button>
+              </div>
+              <div x-show="aiTestResult" class="text-xs px-3 py-2 rounded-lg" :class="aiTestOk ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'" x-text="aiTestResult"></div>
+            </div>
+          </details>
+
+          <!-- Collapsible Glossary -->
+          <details class="group border-t border-slate-100 pt-4">
+            <summary class="text-xs font-medium text-slate-500 cursor-pointer hover:text-slate-700 select-none flex items-center gap-1.5">
+              <svg class="w-3.5 h-3.5 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              專有名詞
+              <span class="text-slate-400 ml-1" x-text="glossary.length ? `(${glossary.length})` : ''"></span>
+            </summary>
+            <div class="mt-4 space-y-3">
+              <p class="text-xs text-slate-400">AI 分析時會自動參考這些名詞定義，提升辨識準確度。</p>
+              <!-- Glossary list grouped by category -->
+              <template x-if="glossary.length === 0">
+                <div class="text-sm text-slate-400 text-center py-4">尚無專有名詞，點擊下方按鈕新增</div>
+              </template>
+              <div class="space-y-2">
+                <template x-for="(item, idx) in glossary" :key="idx">
+                  <div class="flex items-start gap-2 group/item">
+                    <div class="flex-1 grid grid-cols-[100px_1fr] sm:grid-cols-[120px_1fr_100px] gap-2 items-center">
+                      <input
+                        type="text"
+                        x-model="glossary[idx].term"
+                        class="px-2 py-1.5 border border-slate-300 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        placeholder="名詞"
+                      >
+                      <input
+                        type="text"
+                        x-model="glossary[idx].definition"
+                        class="px-2 py-1.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        placeholder="定義說明"
+                      >
+                      <input
+                        type="text"
+                        x-model="glossary[idx].category"
+                        class="hidden sm:block px-2 py-1.5 border border-slate-200 rounded-lg text-xs text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                        placeholder="分類"
+                      >
+                    </div>
+                    <button
+                      @click="glossary.splice(idx, 1)"
+                      class="text-slate-300 hover:text-red-500 transition-colors cursor-pointer p-1 mt-0.5"
+                      aria-label="刪除詞條"
+                    >
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                  </div>
+                </template>
+              </div>
+              <div class="flex items-center gap-3 pt-2">
+                <button
+                  @click="glossary.push({ term: '', definition: '', category: '' })"
+                  class="px-3 py-1.5 border border-dashed border-slate-300 rounded-lg text-xs text-slate-500 hover:border-brand-500 hover:text-brand-600 transition-colors cursor-pointer flex items-center gap-1"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+                  新增詞條
+                </button>
+                <button
+                  @click="saveGlossary()"
+                  class="px-4 py-1.5 bg-brand-700 hover:bg-brand-800 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+                >儲存</button>
+                <span x-show="glossarySaved" class="text-xs text-emerald-600 font-medium" x-text="glossarySaved"></span>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab: 逐字稿 -->
+    <div x-show="tab === 'transcript'" x-transition>
+      <!-- Loading skeleton -->
+      <div x-show="isLoading" class="space-y-3">
+        <div class="flex gap-2 mb-4">
+          <div class="skeleton h-8 w-16 rounded-full"></div>
+          <div class="skeleton h-8 w-20 rounded-full"></div>
+          <div class="skeleton h-8 w-20 rounded-full"></div>
+        </div>
+        <template x-for="i in 4" :key="i">
+          <div class="bg-white rounded-lg border border-slate-200 p-4">
+            <div class="flex items-start gap-3">
+              <div class="skeleton h-8 w-20 rounded-md"></div>
+              <div class="flex-1 space-y-2">
+                <div class="skeleton h-4 w-full rounded"></div>
+                <div class="skeleton h-4 w-3/4 rounded"></div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+      <!-- Speaker Filter -->
+      <div x-show="!isLoading" class="flex flex-wrap gap-2 mb-4">
+        <button
+          @click="speakerFilter = null"
+          :class="speakerFilter === null ? 'bg-brand-800 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'"
+          class="px-3 py-1.5 rounded-full text-xs font-medium border border-slate-200 transition-colors cursor-pointer"
+        >全部</button>
+        <template x-for="s in speakers" :key="s">
+          <button
+            @click="speakerFilter = (speakerFilter === s ? null : s)"
+            :class="speakerFilter === s ? speakerColorClass(s, true) : speakerColorClass(s, false)"
+            class="px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer"
+            x-text="s"
+          ></button>
+        </template>
+      </div>
+
+      <!-- Turns -->
+      <div x-show="!isLoading" class="space-y-2">
+        <template x-for="(seg, idx) in filteredSegments" :key="idx">
+          <div
+            :id="'seg-' + seg._idx"
+            :class="[
+              seg.assign_confidence === 'LOW_CONFIDENCE' ? 'border-dashed border-amber-300' : 'border-slate-200',
+              highlightIdx === seg._idx ? 'ring-2 ring-brand-500 ring-offset-2' : '',
+              activeSegIdx === seg._idx ? 'bg-brand-50/80 border-brand-300 shadow-sm' : 'bg-white',
+              isPlaying && activeSegIdx >= 0 && activeSegIdx !== seg._idx ? 'seg-dimmed' : '',
+            ]"
+            class="rounded-lg border p-4 transition-all duration-300"
+          >
+            <div class="flex items-start gap-3">
+              <!-- Speaker badge + play -->
+              <div class="flex-shrink-0 flex flex-col items-center gap-1">
+                <span
+                  :class="speakerBadgeClass(seg.speaker)"
+                  class="inline-block w-20 text-center px-2 py-1 rounded-md text-xs font-semibold truncate"
+                  x-text="seg.speaker"
+                ></span>
+                <button
+                  @click="playSegment(seg._idx)"
+                  :aria-label="'播放段落 ' + formatTime(seg.start)"
+                  class="text-[11px] text-slate-400 hover:text-brand-600 font-mono cursor-pointer flex items-center gap-0.5 transition-colors"
+                >
+                  <svg x-show="activeSegIdx === seg._idx && isPlaying" class="w-2.5 h-2.5 text-brand-600 animate-pulse" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                  <svg x-show="activeSegIdx !== seg._idx || !isPlaying" class="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                  <span x-text="formatTime(seg.start)"></span>
+                </button>
+              </div>
+              <!-- Text -->
+              <div class="flex-1 min-w-0">
+                <p
+                  class="text-sm leading-relaxed text-slate-700"
+                  :class="{ 'line-clamp-3': !seg._expanded && seg.text.length > 120 }"
+                  x-text="seg.text"
+                ></p>
+                <button
+                  x-show="seg.text.length > 120"
+                  @click="seg._expanded = !seg._expanded"
+                  class="text-xs text-brand-600 hover:text-brand-800 mt-1 cursor-pointer"
+                  x-text="seg._expanded ? '收合' : '展開全文'"
+                ></button>
+              </div>
+              <!-- Confidence -->
+              <div x-show="seg.assign_confidence === 'LOW_CONFIDENCE'" class="flex-shrink-0">
+                <span class="text-[11px] bg-amber-50 text-amber-600 px-1.5 py-0.5 rounded font-medium">低信心</span>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+      <!-- Back to top -->
+      <div x-show="!isLoading && filteredSegments.length > 10" class="flex justify-center mt-4">
+        <button
+          @click="window.scrollTo({ top: 0, behavior: 'smooth' })"
+          aria-label="回到頂部"
+          class="px-4 py-2 bg-white border border-slate-200 rounded-full text-xs text-slate-500 hover:text-brand-700 hover:border-brand-300 shadow-sm transition-colors cursor-pointer flex items-center gap-1.5"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>
+          回到頂部
+        </button>
+      </div>
+    </div>
+
+    <!-- Tab: 會議摘要 -->
+    <div x-show="tab === 'summary'" x-transition>
+      <div x-show="!summaryHtml" class="bg-white rounded-xl border border-slate-200 p-8 text-center">
+        <svg class="w-12 h-12 text-slate-200 mx-auto mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
+        <p class="text-sm text-slate-400">尚無會議摘要</p>
+        <p class="text-xs text-slate-400 mt-1">請先執行 Pipeline 並進行 AI 分析</p>
+      </div>
+      <div x-show="summaryHtml" class="bg-white rounded-xl border border-slate-200 p-6 sm:p-8">
+        <div class="prose max-w-none" x-html="summaryHtml"></div>
+      </div>
+    </div>
+
+    <!-- Tab: 待辦事項 -->
+    <div x-show="tab === 'todos'" x-transition>
+      <div x-show="todos.length === 0" class="bg-white rounded-xl border border-slate-200 p-8 text-center">
+        <svg class="w-12 h-12 text-slate-200 mx-auto mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <p class="text-sm text-slate-400">尚無待辦事項</p>
+        <p class="text-xs text-slate-400 mt-1">完成 AI 分析後將自動產生</p>
+      </div>
+      <div class="grid gap-4 sm:grid-cols-2">
+        <template x-for="(item, i) in todos" :key="i">
+          <div class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow cursor-default">
+            <div class="flex items-start justify-between gap-2 mb-3">
+              <h3 class="text-sm font-semibold text-slate-800 leading-snug" x-text="item.task"></h3>
+              <span
+                :class="item.confidence === 'high' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'"
+                class="flex-shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                x-text="item.confidence === 'high' ? '高信心' : '中信心'"
+              ></span>
+            </div>
+            <div class="space-y-1.5 text-xs text-slate-500">
+              <div class="flex items-center gap-2" x-show="item.owner">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                <span x-text="item.owner"></span>
+              </div>
+              <div class="flex items-center gap-2" x-show="!item.owner">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                <span class="italic text-slate-400">未指定負責人</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span x-text="item.deadline || '未定'"></span>
+              </div>
+            </div>
+            <p class="text-xs text-slate-500 mt-3 leading-relaxed" x-show="item.notes" x-text="item.notes"></p>
+            <div class="mt-3 pt-3 border-t border-slate-100">
+              <button
+                @click="jumpToSegment(item.source_segment_idx?.[0])"
+                class="text-xs text-brand-600 hover:text-brand-800 font-medium cursor-pointer"
+              >
+                <span x-text="'查看來源段落 #' + item.source_segment_idx?.join(', #')"></span>
+              </button>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Tab: 決議 -->
+    <div x-show="tab === 'decisions'" x-transition>
+      <div x-show="decisions.length === 0" class="bg-white rounded-xl border border-slate-200 p-8 text-center">
+        <svg class="w-12 h-12 text-slate-200 mx-auto mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <p class="text-sm text-slate-400">尚無決議紀錄</p>
+        <p class="text-xs text-slate-400 mt-1">完成 AI 分析後將自動產生</p>
+      </div>
+      <div class="space-y-4">
+        <template x-for="(item, i) in decisions" :key="i">
+          <div class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow">
+            <div class="flex items-start gap-3">
+              <div class="flex-shrink-0 w-8 h-8 rounded-lg bg-brand-50 flex items-center justify-center mt-0.5">
+                <svg class="w-4 h-4 text-brand-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              </div>
+              <div class="flex-1">
+                <h3 class="text-sm font-semibold text-slate-800 mb-1.5" x-text="item.decision"></h3>
+                <p class="text-xs text-slate-500 leading-relaxed" x-text="item.rationale"></p>
+                <div class="mt-3">
+                  <button
+                    @click="jumpToSegment(item.source_segment_idx?.[0])"
+                    class="text-xs text-brand-600 hover:text-brand-800 font-medium cursor-pointer"
+                  >
+                    <span x-text="'查看來源段落 #' + item.source_segment_idx?.join(', #')"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Tab: 風險 -->
+    <div x-show="tab === 'risks'" x-transition>
+      <div x-show="risks.length === 0" class="bg-white rounded-xl border border-slate-200 p-8 text-center">
+        <svg class="w-12 h-12 text-slate-200 mx-auto mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/></svg>
+        <p class="text-sm text-slate-400">尚無風險評估</p>
+        <p class="text-xs text-slate-400 mt-1">完成 AI 分析後將自動產生</p>
+      </div>
+      <div class="space-y-4">
+        <template x-for="(item, i) in risks" :key="i">
+          <div class="bg-white rounded-xl border-l-4 border-l-amber-400 border border-slate-200 rounded-l-none p-5 hover:shadow-md transition-shadow">
+            <div class="flex items-start gap-3">
+              <div class="flex-shrink-0 w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center mt-0.5">
+                <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z"/></svg>
+              </div>
+              <div class="flex-1">
+                <h3 class="text-sm font-semibold text-slate-800 mb-1.5" x-text="item.risk"></h3>
+                <div class="flex items-start gap-1.5 text-xs text-slate-500 leading-relaxed">
+                  <span class="font-medium text-emerald-700 flex-shrink-0">緩解：</span>
+                  <span x-text="item.mitigation"></span>
+                </div>
+                <div class="mt-3">
+                  <button
+                    @click="jumpToSegment(item.source_segment_idx?.[0])"
+                    class="text-xs text-brand-600 hover:text-brand-800 font-medium cursor-pointer"
+                  >
+                    <span x-text="'查看來源段落 #' + item.source_segment_idx?.join(', #')"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Tab: 待辦追蹤 -->
+    <div x-show="tab === 'tracking'" x-transition>
+      <div class="mb-4 text-xs text-slate-500">跨會議待辦事項追蹤，所有會議的待辦統一檢視。</div>
+      <div x-show="allTodos.length === 0" class="text-sm text-slate-400 text-center py-12">尚無待辦事項</div>
+      <div class="space-y-3">
+        <template x-for="(item, i) in allTodos" :key="i">
+          <div class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex-1 min-w-0">
+                <h3 class="text-sm font-semibold text-slate-800 leading-snug" x-text="item.task"></h3>
+                <div class="flex flex-wrap items-center gap-3 mt-2 text-xs text-slate-400">
+                  <span class="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full" x-text="item.meeting_title"></span>
+                  <span x-text="item.meeting_date"></span>
+                  <span x-show="item.owner" class="flex items-center gap-1">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                    <span x-text="item.owner"></span>
+                  </span>
+                  <span x-show="item.deadline" class="flex items-center gap-1">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <span x-text="item.deadline"></span>
+                  </span>
+                </div>
+                <p class="text-xs text-slate-500 mt-2 leading-relaxed" x-show="item.notes" x-text="item.notes"></p>
+              </div>
+              <span
+                :class="item.confidence === 'high' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'"
+                class="flex-shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                x-text="item.confidence === 'high' ? '高信心' : '中信心'"
+              ></span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Hidden audio element -->
+  <audio x-ref="audioPlayer" preload="metadata"></audio>
+
+  <!-- Fixed bottom audio player -->
+  <div
+    x-show="duration > 0"
+    class="fixed bottom-0 left-0 right-0 z-50 bg-white/95 backdrop-blur border-t border-slate-200 shadow-lg"
+    x-transition
+  >
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
+      <!-- Seek bar (large touch target) -->
+      <div
+        @click="onSeekBar($event)"
+        class="w-full py-2 cursor-pointer mb-1 group relative"
+        role="slider"
+        :aria-valuenow="Math.round(currentTime)"
+        :aria-valuemax="Math.round(duration)"
+        aria-label="播放進度"
+      >
+        <div class="w-full h-1.5 bg-slate-200 rounded-full relative">
+          <div
+            class="h-full bg-brand-600 rounded-full transition-all duration-100"
+            :style="`width: ${duration ? (currentTime / duration * 100) : 0}%`"
+          ></div>
+          <div
+            class="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-brand-600 rounded-full shadow-md opacity-0 group-hover:opacity-100 transition-opacity"
+            :style="`left: ${duration ? (currentTime / duration * 100) : 0}%`"
+          ></div>
+        </div>
+      </div>
+      <!-- Controls -->
+      <div class="flex items-center gap-4">
+        <div class="flex items-center gap-2">
+          <button @click="seekRelative(-10)" aria-label="倒退 10 秒" class="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0019 16V8a1 1 0 00-1.6-.8l-5.333 4zM4.066 11.2a1 1 0 000 1.6l5.334 4A1 1 0 0011 16V8a1 1 0 00-1.6-.8l-5.334 4z"/></svg>
+          </button>
+          <button @click="togglePlay()" :aria-label="isPlaying ? '暫停' : '播放'" class="p-2 bg-brand-700 hover:bg-brand-800 text-white rounded-full cursor-pointer transition-colors">
+            <svg x-show="!isPlaying" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            <svg x-show="isPlaying" class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          </button>
+          <button @click="seekRelative(10)" aria-label="快進 10 秒" class="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11.933 12.8a1 1 0 000-1.6L6.6 7.2A1 1 0 005 8v8a1 1 0 001.6.8l5.333-4zM19.933 12.8a1 1 0 000-1.6l-5.333-4A1 1 0 0013 8v8a1 1 0 001.6.8l5.333-4z"/></svg>
+          </button>
+        </div>
+        <span class="text-xs font-mono text-slate-500 min-w-[5rem]" x-text="formatTime(currentTime) + ' / ' + formatTime(duration)"></span>
+        <div class="flex-1"></div>
+        <label class="flex items-center gap-1.5 text-xs text-slate-400 cursor-pointer select-none">
+          <input type="checkbox" x-model="autoScroll" class="rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer">
+          自動捲動
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Spacer for fixed player -->
+  <div x-show="duration > 0" class="h-20"></div>
+
+  <!-- Footer -->
+  <footer class="py-4 text-center text-xs text-slate-400 border-t border-slate-100">
+    <div>Meeting Insight — 本地會議分析工具</div>
+    <div class="mt-0.5 text-slate-300">Qwen3-ASR + pyannote + Claude &middot; 所有資料僅存本機</div>
+  </footer>
+
+<script>
+const COLOR_POOL = [
+  { badge: 'bg-blue-100 text-blue-800',   active: 'bg-blue-700 text-white',   inactive: 'bg-blue-50 text-blue-700 border-blue-200' },
+  { badge: 'bg-teal-100 text-teal-800',   active: 'bg-teal-700 text-white',   inactive: 'bg-teal-50 text-teal-700 border-teal-200' },
+  { badge: 'bg-violet-100 text-violet-800', active: 'bg-violet-700 text-white', inactive: 'bg-violet-50 text-violet-700 border-violet-200' },
+  { badge: 'bg-orange-100 text-orange-800', active: 'bg-orange-700 text-white', inactive: 'bg-orange-50 text-orange-700 border-orange-200' },
+  { badge: 'bg-rose-100 text-rose-800',   active: 'bg-rose-700 text-white',   inactive: 'bg-rose-50 text-rose-700 border-rose-200' },
+  { badge: 'bg-cyan-100 text-cyan-800',   active: 'bg-cyan-700 text-white',   inactive: 'bg-cyan-50 text-cyan-700 border-cyan-200' },
+  { badge: 'bg-emerald-100 text-emerald-800', active: 'bg-emerald-700 text-white', inactive: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { badge: 'bg-amber-100 text-amber-800', active: 'bg-amber-700 text-white',  inactive: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { badge: 'bg-indigo-100 text-indigo-800', active: 'bg-indigo-700 text-white', inactive: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  { badge: 'bg-pink-100 text-pink-800',   active: 'bg-pink-700 text-white',   inactive: 'bg-pink-50 text-pink-700 border-pink-200' },
+];
+const UNKNOWN_COLOR = { badge: 'bg-slate-100 text-slate-500', active: 'bg-slate-600 text-white', inactive: 'bg-slate-50 text-slate-500 border-slate-200' };
+const _speakerColorMap = {};
+let _colorIdx = 0;
+function getSpeakerColor(name) {
+  if (name === 'UNKNOWN') return UNKNOWN_COLOR;
+  if (!_speakerColorMap[name]) {
+    _speakerColorMap[name] = COLOR_POOL[_colorIdx % COLOR_POOL.length];
+    _colorIdx++;
+  }
+  return _speakerColorMap[name];
+}
+
+function app() {
+  return {
+    tab: 'transcript',
+    tabs: [
+      { id: 'control',    label: '控制台' },
+      { id: 'transcript', label: '逐字稿' },
+      { id: 'summary',    label: '會議摘要' },
+      { id: 'todos',      label: '待辦事項' },
+      { id: 'decisions',  label: '決議' },
+      { id: 'risks',      label: '風險' },
+      { id: 'tracking',   label: '待辦追蹤' },
+    ],
+    meeting: {},
+    summaryHtml: '',
+    todos: [],
+    decisions: [],
+    risks: [],
+    speakerFilter: null,
+    highlightIdx: null,
+    // Multi-meeting management
+    meetings: [],
+    currentMeetingId: null,
+    numSpeakers: 0,
+    pipelineStatus: 'idle',
+    pipelineLog: [],
+    pollTimer: null,
+    uploadProgress: '',
+    // Speaker mapping
+    detectedSpeakers: [],
+    speakerMapping: null,
+    speakerSaveMsg: '',
+    // AI Analysis
+    analysisStatus: 'idle',
+    analysisLog: [],
+    analysisPollTimer: null,
+    // AI Config
+    aiConfig: { provider: 'nvidia', api_key: '', model: 'qwen/qwen3.5-397b-a17b', base_url: '' },
+    aiConfigSaved: false,
+    aiTesting: false,
+    aiTestResult: '',
+    aiTestOk: false,
+    aiProviderPresets: {
+      nvidia: { base_url: 'https://integrate.api.nvidia.com/v1', model: 'qwen/qwen3.5-397b-a17b' },
+      groq:   { base_url: 'https://api.groq.com/openai/v1',     model: 'qwen-qwq-32b' },
+    },
+    // Glossary
+    glossary: [],
+    glossarySaved: '',
+    // Tracking
+    allTodos: [],
+    // Audio player
+    audioEl: null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+    activeSegIdx: -1,
+    autoScroll: true,
+    isLoading: false,
+
+    get speakers() {
+      if (!this.meeting.segments) return [];
+      return [...new Set(this.meeting.segments.map(s => s.speaker))];
+    },
+
+    get filteredSegments() {
+      if (!this.meeting.segments) return [];
+      let segs = this.meeting.segments;
+      if (this.speakerFilter) segs = segs.filter(s => s.speaker === this.speakerFilter);
+      return segs;
+    },
+
+    speakerBadgeClass(name) {
+      return getSpeakerColor(name).badge;
+    },
+
+    speakerColorClass(name, isActive) {
+      const c = getSpeakerColor(name);
+      return isActive ? c.active : c.inactive;
+    },
+
+    formatTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${String(s).padStart(2, '0')}`;
+    },
+
+    switchTab(id) {
+      this.tab = id;
+      history.replaceState(null, '', '#' + id);
+      if (id === 'tracking') this.loadTracking();
+    },
+
+    jumpToSegment(idx) {
+      if (idx == null) return;
+      this.tab = 'transcript';
+      this.speakerFilter = null;
+      this.highlightIdx = idx;
+      this.$nextTick(() => {
+        const el = document.getElementById('seg-' + idx);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => { this.highlightIdx = null; }, 3000);
+      });
+    },
+
+    async uploadFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      this.uploadProgress = `上傳中... ${file.name}`;
+      const form = new FormData();
+      form.append('file', file);
+
+      // Avoid leaving the UI permanently stuck if Safari/network never resolves fetch.
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 5 * 60 * 1000);
+
+      try {
+        const res = await fetch('/api/meetings', {
+          method: 'POST',
+          body: form,
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        this.uploadProgress = `上傳完成: ${data.audio_file}`;
+        await this.loadMeetings();
+        await this.selectMeeting(data.id);
+      } catch (e) {
+        this.uploadProgress = e.name === 'AbortError'
+          ? '上傳逾時：請重新整理後確認會議是否已出現在列表中'
+          : '上傳失敗: ' + e.message;
+      } finally {
+        clearTimeout(timeoutId);
+        event.target.value = '';
+      }
+    },
+
+    async loadMeetings() {
+      this.meetings = await fetch('/api/meetings').then(r => r.json());
+    },
+
+    async selectMeeting(id) {
+      this.currentMeetingId = id;
+      localStorage.setItem('lastMeetingId', id);
+      this.isLoading = true;
+      await this.loadResults();
+      await this.loadSpeakers();
+      this.loadAudioSource();
+      this.activeSegIdx = -1;
+      this.isLoading = false;
+      if (this.summaryHtml) {
+        this.tab = 'summary';
+        history.replaceState(null, '', '#summary');
+      } else if (this.meeting.segments && this.meeting.segments.length > 0) {
+        this.tab = 'transcript';
+        history.replaceState(null, '', '#transcript');
+      }
+    },
+
+    async deleteMeeting(id) {
+      if (!confirm('確定刪除這場會議？')) return;
+      await fetch(`/api/meetings/${id}`, { method: 'DELETE' });
+      await this.loadMeetings();
+      if (this.currentMeetingId === id) {
+        this.currentMeetingId = this.meetings[0]?.id || null;
+        localStorage.setItem('lastMeetingId', this.currentMeetingId || '');
+        if (this.currentMeetingId) await this.loadResults();
+        else { this.meeting = {}; this.summaryHtml = ''; this.todos = []; this.decisions = []; this.risks = []; }
+      }
+    },
+
+    initAudio() {
+      this.audioEl = this.$refs.audioPlayer;
+      if (!this.audioEl) return;
+      this.audioEl.addEventListener('timeupdate', () => {
+        this.currentTime = this.audioEl.currentTime;
+        this.updateActiveSeg();
+      });
+      this.audioEl.addEventListener('loadedmetadata', () => {
+        this.duration = this.audioEl.duration;
+      });
+      this.audioEl.addEventListener('play', () => { this.isPlaying = true; });
+      this.audioEl.addEventListener('pause', () => { this.isPlaying = false; });
+      this.audioEl.addEventListener('ended', () => { this.isPlaying = false; this.activeSegIdx = -1; });
+    },
+
+    togglePlay() {
+      if (!this.audioEl) return;
+      if (this.isPlaying) { this.audioEl.pause(); }
+      else { this.audioEl.play(); }
+    },
+
+    seekTo(time) {
+      if (!this.audioEl) return;
+      this.audioEl.currentTime = time;
+      if (!this.isPlaying) this.audioEl.play();
+    },
+
+    seekRelative(delta) {
+      if (!this.audioEl) return;
+      this.audioEl.currentTime = Math.max(0, Math.min(this.audioEl.currentTime + delta, this.duration));
+    },
+
+    onSeekBar(e) {
+      if (!this.audioEl) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      this.audioEl.currentTime = pct * this.duration;
+    },
+
+    updateActiveSeg() {
+      if (!this.meeting.segments) return;
+      const t = this.currentTime;
+      const segs = this.meeting.segments;
+      let found = -1;
+      for (let i = 0; i < segs.length; i++) {
+        if (t >= segs[i].start && t <= segs[i].end) { found = i; break; }
+        // If between segments, attach to next
+        if (i > 0 && t > segs[i-1].end && t < segs[i].start) { found = i; break; }
+      }
+      if (found !== this.activeSegIdx) {
+        this.activeSegIdx = found;
+        if (found >= 0 && this.autoScroll && this.tab === 'transcript') {
+          const el = document.getElementById('seg-' + found);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    },
+
+    playSegment(idx) {
+      if (!this.meeting.segments || !this.meeting.segments[idx]) return;
+      this.tab = 'transcript';
+      this.speakerFilter = null;
+      this.seekTo(this.meeting.segments[idx].start);
+    },
+
+    async loadAudioSource() {
+      if (!this.currentMeetingId || !this.audioEl) return;
+      this.audioEl.src = `/api/meetings/${this.currentMeetingId}/audio`;
+      this.audioEl.load();
+    },
+
+    async loadAiConfig() {
+      try {
+        const data = await fetch('/api/ai/config').then(r => r.json());
+        this.aiConfig = { ...this.aiConfig, ...data };
+      } catch (e) { console.error('Failed to load AI config:', e); }
+    },
+
+    async saveAiConfig() {
+      await fetch('/api/ai/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(this.aiConfig),
+      });
+      this.aiConfigSaved = true;
+      setTimeout(() => { this.aiConfigSaved = false; }, 2000);
+    },
+
+    async testAiConnection() {
+      this.aiTesting = true;
+      this.aiTestResult = '';
+      try {
+        await this.saveAiConfig();
+        const data = await fetch('/api/ai/test', { method: 'POST' }).then(r => r.json());
+        this.aiTestOk = data.ok;
+        this.aiTestResult = data.message;
+      } catch (e) {
+        this.aiTestOk = false;
+        this.aiTestResult = '連線失敗: ' + e.message;
+      }
+      this.aiTesting = false;
+    },
+
+    async loadGlossary() {
+      try {
+        this.glossary = await fetch('/api/glossary').then(r => r.json());
+      } catch (e) { console.error('Failed to load glossary:', e); }
+    },
+
+    async saveGlossary() {
+      const valid = this.glossary.filter(t => t.term?.trim());
+      this.glossary = valid;
+      await fetch('/api/glossary', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ terms: valid }),
+      });
+      this.glossarySaved = '已儲存';
+      setTimeout(() => { this.glossarySaved = ''; }, 2000);
+    },
+
+    async startAnalysis() {
+      if (this.analysisStatus === 'running' || !this.currentMeetingId) return;
+      const res = await fetch('/api/analyze/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meeting_id: this.currentMeetingId }),
+      });
+      const data = await res.json();
+      if (data.error) { alert(data.error); return; }
+      this.analysisStatus = 'running';
+      this.analysisLog = [];
+      this.analysisPollTimer = setInterval(() => this.pollAnalysis(), 3000);
+    },
+
+    async pollAnalysis() {
+      const data = await fetch('/api/analyze/status').then(r => r.json());
+      if (data.status !== 'idle') this.analysisStatus = data.status;
+      this.analysisLog = data.last_lines || [];
+      if (data.status === 'done') {
+        clearInterval(this.analysisPollTimer);
+        this.analysisPollTimer = null;
+        await this.loadMeetings();
+        await this.loadResults();
+      } else if (data.status === 'error') {
+        clearInterval(this.analysisPollTimer);
+        this.analysisPollTimer = null;
+      }
+    },
+
+    async stopAnalysis() {
+      await fetch('/api/analyze/stop', { method: 'POST' });
+      this.analysisStatus = 'idle';
+      if (this.analysisPollTimer) { clearInterval(this.analysisPollTimer); this.analysisPollTimer = null; }
+    },
+
+    async loadTracking() {
+      this.allTodos = await fetch('/api/tracking/todos').then(r => r.json());
+    },
+
+    async loadSpeakers() {
+      if (!this.currentMeetingId) return;
+      try {
+        const data = await fetch(`/api/meetings/${this.currentMeetingId}/speakers`).then(r => r.json());
+        this.detectedSpeakers = data.detected_speakers || [];
+        this.speakerMapping = data.mapping || {};
+      } catch (e) {
+        console.error('Failed to load speakers:', e);
+      }
+    },
+
+    async saveSpeakers() {
+      if (!this.currentMeetingId) return;
+      await fetch(`/api/meetings/${this.currentMeetingId}/speakers`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mapping: this.speakerMapping }),
+      });
+      this.speakerSaveMsg = '已儲存';
+      setTimeout(() => { this.speakerSaveMsg = ''; }, 2000);
+    },
+
+    async startPipeline() {
+      if (this.pipelineStatus === 'running' || !this.currentMeetingId) return;
+      const res = await fetch('/api/pipeline/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meeting_id: this.currentMeetingId, num_speakers: this.numSpeakers }),
+      });
+      const data = await res.json();
+      if (data.error) { alert(data.error); return; }
+      this.pipelineStatus = 'running';
+      this.pipelineLog = [];
+      this.pipelineSteps.forEach(s => s.status = 'pending');
+      this.pollTimer = setInterval(() => this.pollPipeline(), 2000);
+    },
+
+    // Pipeline step definitions
+    pipelineSteps: [
+      { key: 'preprocess', label: '音訊轉換', pattern: 'preprocess_audio', status: 'pending' },
+      { key: 'vad',        label: 'VAD 切段', pattern: 'run_vad',          status: 'pending' },
+      { key: 'asr',        label: 'ASR 辨識', pattern: 'run_qwen_asr',    status: 'pending' },
+      { key: 's2tw',       label: '繁體轉換', pattern: 'convert_s2tw',    status: 'pending' },
+      { key: 'words',      label: '詞級合併', pattern: 'merge_words',     status: 'pending' },
+      { key: 'diar',       label: '語者分離', pattern: 'run_pyannote',    status: 'pending' },
+      { key: 'assign',     label: '對齊指派', pattern: 'assign_speakers', status: 'pending' },
+      { key: 'merge',      label: '段落合併', pattern: 'merge_turns',     status: 'pending' },
+    ],
+
+    get activeStepLabel() {
+      const active = this.pipelineSteps.find(s => s.status === 'active');
+      return active ? active.label : '';
+    },
+
+    get pipelineProgress() {
+      if (this.pipelineStatus === 'done') return 100;
+      if (this.pipelineStatus === 'error') {
+        const done = this.pipelineSteps.filter(s => s.status === 'done').length;
+        return Math.round((done / this.pipelineSteps.length) * 100);
+      }
+      const done = this.pipelineSteps.filter(s => s.status === 'done').length;
+      const active = this.pipelineSteps.some(s => s.status === 'active') ? 0.5 : 0;
+      return Math.round(((done + active) / this.pipelineSteps.length) * 100);
+    },
+
+    updatePipelineSteps(logLines, fileSteps) {
+      // Use file-based detection as primary, log as supplement
+      const fileSet = new Set(fileSteps || []);
+      const allLog = (logLines || []).join('\n');
+
+      let lastActiveIdx = -1;
+
+      // First pass: check files (most reliable)
+      for (let i = 0; i < this.pipelineSteps.length; i++) {
+        if (fileSet.has(this.pipelineSteps[i].key)) {
+          lastActiveIdx = i;
+        }
+      }
+      // Second pass: check log for steps not yet producing files
+      for (let i = lastActiveIdx + 1; i < this.pipelineSteps.length; i++) {
+        if (allLog.includes(this.pipelineSteps[i].pattern)) {
+          lastActiveIdx = i;
+        }
+      }
+
+      // Mark steps
+      for (let i = 0; i < this.pipelineSteps.length; i++) {
+        if (i < lastActiveIdx) {
+          this.pipelineSteps[i].status = 'done';
+        } else if (i === lastActiveIdx) {
+          // If file exists for this step, it's done; otherwise active
+          this.pipelineSteps[i].status = fileSet.has(this.pipelineSteps[i].key) ? 'done' : 'active';
+        } else {
+          this.pipelineSteps[i].status = 'pending';
+        }
+      }
+
+      // Detect if pipeline is actually still running (meeting status = processing)
+      const isProcessing = this.currentMeeting.status === 'processing';
+      if (isProcessing && this.pipelineStatus === 'idle') {
+        this.pipelineStatus = 'running';
+        // Find first non-done step and mark active
+        const firstPending = this.pipelineSteps.find(s => s.status === 'pending');
+        if (firstPending) firstPending.status = 'active';
+        else {
+          // All files exist but meeting still says processing — next step after last file
+          const lastDone = this.pipelineSteps.findLast(s => s.status === 'done');
+          const lastDoneIdx = lastDone ? this.pipelineSteps.indexOf(lastDone) : -1;
+          if (lastDoneIdx + 1 < this.pipelineSteps.length) {
+            this.pipelineSteps[lastDoneIdx + 1].status = 'active';
+          }
+        }
+      }
+
+      // If pipeline done, mark all done
+      if (this.pipelineStatus === 'done') {
+        this.pipelineSteps.forEach(s => s.status = 'done');
+      }
+      if (this.pipelineStatus === 'error' && lastActiveIdx >= 0) {
+        this.pipelineSteps[lastActiveIdx].status = 'error';
+      }
+    },
+
+    async pollPipeline() {
+      const data = await fetch('/api/pipeline/status').then(r => r.json());
+      if (data.status !== 'idle') this.pipelineStatus = data.status;
+      this.pipelineLog = data.last_lines || [];
+      this.updatePipelineSteps(data.all_lines || data.last_lines || [], data.file_steps || []);
+      if (data.status === 'done') {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+        await this.loadMeetings();
+        await this.loadResults();
+      } else if (data.status === 'error') {
+        clearInterval(this.pollTimer);
+        this.pollTimer = null;
+      }
+    },
+
+    async stopPipeline() {
+      await fetch('/api/pipeline/stop', { method: 'POST' });
+      this.pipelineStatus = 'idle';
+      if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
+    },
+
+    async loadResults() {
+      if (!this.currentMeetingId) return;
+      const base = `/api/meetings/${this.currentMeetingId}/data`;
+      const [meetRes, sumRes, todRes, decRes, rskRes] = await Promise.all([
+        fetch(`${base}/meeting`).then(r => r.json()),
+        fetch(`${base}/summary`).then(r => r.json()),
+        fetch(`${base}/todos`).then(r => r.json()),
+        fetch(`${base}/decisions`).then(r => r.json()),
+        fetch(`${base}/risks`).then(r => r.json()),
+      ]);
+      if (meetRes.segments) {
+        meetRes.segments = meetRes.segments.map((s, i) => ({ ...s, _idx: i, _expanded: false }));
+      }
+      this.meeting = meetRes;
+      this.summaryHtml = marked.parse(sumRes.content || '');
+      this.todos = todRes;
+      this.decisions = decRes;
+      this.risks = rskRes;
+    },
+
+    get currentMeeting() {
+      return this.meetings.find(m => m.id === this.currentMeetingId) || {};
+    },
+
+    async init() {
+      await this.loadMeetings();
+      await this.loadAiConfig();
+      await this.loadGlossary();
+      // Restore pipeline state on page reload
+      const st = await fetch('/api/pipeline/status').then(r => r.json());
+      if (st.status !== 'idle') {
+        this.pipelineStatus = st.status;
+        this.pipelineLog = st.last_lines || [];
+        this.updatePipelineSteps(st.all_lines || st.last_lines || [], st.file_steps || []);
+        if (st.meeting_id) {
+          this.currentMeetingId = st.meeting_id;
+        }
+        if (st.status === 'running') {
+          this.pollTimer = setInterval(() => this.pollPipeline(), 2000);
+        }
+      }
+      // Restore last selected meeting, or pick first with results
+      if (!this.currentMeetingId) {
+        const lastId = localStorage.getItem('lastMeetingId');
+        const lastExists = lastId && this.meetings.find(m => m.id === lastId);
+        if (lastExists) {
+          this.currentMeetingId = lastId;
+        } else {
+          const withResults = this.meetings.find(m => m.has_results);
+          this.currentMeetingId = withResults?.id || this.meetings[0]?.id || null;
+        }
+      }
+      // If selected meeting is still processing, start polling to detect progress via files
+      const processingMeeting = this.meetings.find(m => m.status === 'processing');
+      if (processingMeeting && !this.pollTimer) {
+        this.currentMeetingId = processingMeeting.id;
+        this.updatePipelineSteps([], st.file_steps || []);
+        this.pollTimer = setInterval(() => this.pollPipeline(), 2000);
+      }
+      this.$nextTick(() => this.initAudio());
+      if (this.currentMeetingId) {
+        await this.loadResults();
+        await this.loadSpeakers();
+        this.loadAudioSource();
+      }
+      // Restore tab from URL hash, or choose default
+      const hash = location.hash.slice(1);
+      const validTab = this.tabs.find(t => t.id === hash);
+      if (validTab) {
+        this.tab = validTab.id;
+      } else if (this.pipelineStatus === 'running') {
+        this.tab = 'control';
+      } else if (this.summaryHtml) {
+        this.tab = 'summary';
+      } else if (this.meeting.segments && this.meeting.segments.length > 0) {
+        this.tab = 'transcript';
+      } else {
+        this.tab = 'control';
+      }
+    },
+  };
+}
+</script>
+</body>
+</html>
