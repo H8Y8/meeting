@@ -188,6 +188,79 @@
     </div>
   </header>
 
+  <!-- P0: Flow Stepper -->
+  <div
+    id="flow-stepper"
+    x-show="currentMeetingId"
+    class="sticky top-[57px] z-40 bg-white/95 backdrop-blur border-b border-slate-200"
+  >
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3">
+      <!-- Desktop: 5 circles in a row -->
+      <ol class="hidden sm:flex items-center justify-between gap-2" aria-label="會議流程進度">
+        <template x-for="(label, i) in STAGE_LABELS" :key="i">
+          <li class="flex items-center flex-1 min-w-0">
+            <button
+              type="button"
+              @click="
+                if (i + 1 > currentStage) return;
+                if (i + 1 === 1 || i + 1 === 2) switchTab('control');
+                else if (i + 1 === 3) { switchTab('control'); $nextTick(() => document.getElementById('speaker-mapping-section')?.scrollIntoView({behavior:'smooth', block:'start'})); }
+                else if (i + 1 === 4) switchTab('control');
+                else if (i + 1 === 5) switchTab('summary');
+              "
+              :disabled="i + 1 > currentStage"
+              :class="{
+                'cursor-pointer': i + 1 <= currentStage,
+                'cursor-not-allowed opacity-60': i + 1 > currentStage,
+              }"
+              class="flex items-center gap-2 min-w-0"
+              :aria-current="i + 1 === currentStage ? 'step' : false"
+            >
+              <span
+                class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 transition-all"
+                :class="{
+                  'bg-emerald-500 text-white': i + 1 < currentStage,
+                  'bg-brand-600 text-white ring-4 ring-brand-100 animate-pulse': i + 1 === currentStage,
+                  'bg-slate-100 text-slate-400': i + 1 > currentStage,
+                }"
+              >
+                <svg x-show="i + 1 < currentStage" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                <span x-show="i + 1 >= currentStage" x-text="i + 1"></span>
+              </span>
+              <span
+                class="text-xs truncate"
+                :class="{
+                  'text-brand-700 font-semibold': i + 1 === currentStage,
+                  'text-emerald-700': i + 1 < currentStage,
+                  'text-slate-400': i + 1 > currentStage,
+                }"
+                x-text="label"
+              ></span>
+            </button>
+            <span
+              x-show="i < STAGE_LABELS.length - 1"
+              class="flex-1 h-px mx-2"
+              :class="i + 1 < currentStage ? 'bg-emerald-300' : 'bg-slate-200'"
+            ></span>
+          </li>
+        </template>
+      </ol>
+      <!-- Mobile: single line + bar -->
+      <div class="sm:hidden">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold text-brand-700" x-text="`Step ${currentStage} of 5：${STAGE_LABELS[Math.max(0, currentStage - 1)] || ''}`"></span>
+          <span class="text-slate-400" x-text="`${currentStage}/5`"></span>
+        </div>
+        <div class="mt-1.5 h-1 bg-slate-100 rounded-full overflow-hidden">
+          <div
+            class="h-full bg-brand-600 transition-all duration-300"
+            :style="`width: ${(currentStage / 5) * 100}%`"
+          ></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
 
     <!-- Tabs -->
