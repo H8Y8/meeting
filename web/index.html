@@ -281,6 +281,32 @@
     <div x-show="tab === 'control'" x-transition>
       <div class="max-w-3xl mx-auto space-y-6">
 
+        <!-- P0: Upload-complete CTA -->
+        <div
+          x-show="currentMeetingId && currentMeeting.status === 'uploaded' && pipelineStatus !== 'running'"
+          class="bg-emerald-50 border border-emerald-200 rounded-xl p-5"
+        >
+          <div class="flex items-start gap-3">
+            <div class="w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-shrink-0">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="text-sm font-semibold text-emerald-900">
+                上傳完成：<span x-text="currentMeeting.audio_file || ''"></span>
+              </div>
+              <div class="text-xs text-emerald-700 mt-1">下一步：執行 Pipeline 產生逐字稿</div>
+              <button
+                type="button"
+                @click="
+                  const el = document.getElementById('pipeline-start-btn');
+                  if (el) { el.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(() => el.focus(), 400); }
+                "
+                class="mt-3 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+              >開始處理這場會議</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Section: 資料管理 -->
         <div class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">資料管理</div>
 
@@ -370,6 +396,7 @@
               </div>
             </div>
             <button
+              id="pipeline-start-btn"
               @click="startPipeline()"
               :disabled="pipelineStatus === 'running'"
               class="px-5 py-2.5 bg-brand-700 hover:bg-brand-800 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
