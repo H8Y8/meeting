@@ -1015,7 +1015,7 @@
                   :data-todo-edit="item.id + ':task'"
                   :value="item.task"
                   @blur="commitEditTodo(item.id, 'task', $event.target.value)"
-                  @keydown.escape.prevent="editingTodoField = null"
+                  @keydown.escape.prevent="cancelEditTodo()"
                   @keydown.enter.prevent="$event.target.blur()"
                   class="w-full px-1 py-0.5 border border-brand-300 rounded text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
@@ -1044,7 +1044,7 @@
                   :data-todo-edit="item.id + ':owner'"
                   :value="item.owner || ''"
                   @blur="commitEditTodo(item.id, 'owner', $event.target.value)"
-                  @keydown.escape.prevent="editingTodoField = null"
+                  @keydown.escape.prevent="cancelEditTodo()"
                   @keydown.enter.prevent="$event.target.blur()"
                   class="flex-1 px-1 py-0.5 border border-brand-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
@@ -1066,7 +1066,7 @@
                   :value="item.deadline || ''"
                   @change="commitEditTodo(item.id, 'deadline', $event.target.value)"
                   @blur="editingTodoField = null"
-                  @keydown.escape.prevent="editingTodoField = null"
+                  @keydown.escape.prevent="cancelEditTodo()"
                   class="px-1 py-0.5 border border-brand-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
                 >
               </div>
@@ -1086,7 +1086,7 @@
                 :data-todo-edit="item.id + ':notes'"
                 :value="item.notes || ''"
                 @blur="commitEditTodo(item.id, 'notes', $event.target.value)"
-                @keydown.escape.prevent="editingTodoField = null"
+                @keydown.escape.prevent="cancelEditTodo()"
                 rows="2"
                 class="w-full px-2 py-1 border border-brand-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
               ></textarea>
@@ -1114,7 +1114,7 @@
 
       <!-- Undo toasts -->
       <div class="fixed bottom-24 right-6 z-40 space-y-2 max-w-sm">
-        <template x-for="entry in recentlyDeletedTodos" :key="entry.token">
+        <template x-for="entry in recentlyDeletedTodos.filter(e => e.meetingId === currentMeetingId)" :key="entry.token">
           <div class="bg-slate-900 text-white text-xs rounded-lg shadow-lg px-4 py-3 flex items-center justify-between gap-3">
             <span>已刪除「<span x-text="entry.todo.task || '未命名'"></span>」</span>
             <button
@@ -1381,6 +1381,7 @@ function app() {
     todosSaving: false,
     todosError: '',
     editingTodoField: null,  // '<todoId>:<field>'
+    _cancelingEdit: false,
     recentlyDeletedTodos: [],  // [{token, todo, index, timerId}]
     todos: [],
     decisions: [],
@@ -1743,12 +1744,15 @@ function app() {
     },
 
     cancelEditSummary() {
+      this._cancelingEdit = true;
       this.editingSummary = false;
       this.summaryError = '';
-      // summaryMarkdown stays the same; textarea will discard typed value
+      // Reset flag on next tick after the blur cascade settles
+      this.$nextTick(() => { this._cancelingEdit = false; });
     },
 
     async saveSummary(newContent) {
+      if (this._cancelingEdit) { this.editingSummary = false; return; }
       if (!this.currentMeetingId) return;
       if (newContent === this.summaryMarkdown) {
         this.editingSummary = false;
@@ -1823,6 +1827,7 @@ function app() {
 
     async saveTodos() {
       if (!this.currentMeetingId) return;
+      const snapshot = JSON.parse(JSON.stringify(this.todos));
       this.todosSaving = true;
       this.todosError = '';
       try {
@@ -1836,7 +1841,8 @@ function app() {
         this._applyEdits(data.edits);
       } catch (e) {
         console.error('saveTodos failed', e);
-        this.todosError = '儲存失敗：' + (e.message || e);
+        this.todos = snapshot;
+        this.todosError = '儲存失敗，已還原：' + (e.message || e);
       } finally {
         this.todosSaving = false;
       }
@@ -1867,10 +1873,24 @@ function app() {
       });
     },
 
+    cancelEditTodo() {
+      this._cancelingEdit = true;
+      this.editingTodoField = null;
+      this.$nextTick(() => { this._cancelingEdit = false; });
+    },
+
     commitEditTodo(todoId, field, value) {
+      if (this._cancelingEdit) { this.editingTodoField = null; return; }
       const t = this.todos.find(x => x.id === todoId);
       if (!t) { this.editingTodoField = null; return; }
       const next = typeof value === 'string' ? value.trim() : value;
+      // Drop empty-task fresh adds (avoid ghost cards).
+      if (field === 'task' && !next && !t.owner && !t.deadline && !t.notes && (!t.source_segment_idx || t.source_segment_idx.length === 0)) {
+        this.todos = this.todos.filter(x => x.id !== todoId);
+        this.editingTodoField = null;
+        this.queueTodosSave();
+        return;
+      }
       if (field === 'owner' || field === 'deadline' || field === 'notes') {
         t[field] = next || null;
       } else {
@@ -1910,13 +1930,19 @@ function app() {
       const timerId = setTimeout(() => {
         this.recentlyDeletedTodos = this.recentlyDeletedTodos.filter(r => r.token !== token);
       }, 5000);
-      this.recentlyDeletedTodos.push({ token, todo: removed, index: idx, timerId });
+      this.recentlyDeletedTodos.push({ token, todo: removed, index: idx, timerId, meetingId: this.currentMeetingId });
       this.queueTodosSave();
     },
 
     undoDeleteTodo(token) {
       const entry = this.recentlyDeletedTodos.find(r => r.token === token);
       if (!entry) return;
+      if (entry.meetingId !== this.currentMeetingId) {
+        // Toast from a different meeting; drop silently.
+        clearTimeout(entry.timerId);
+        this.recentlyDeletedTodos = this.recentlyDeletedTodos.filter(r => r.token !== token);
+        return;
+      }
       clearTimeout(entry.timerId);
       const insertAt = Math.min(entry.index, this.todos.length);
       this.todos.splice(insertAt, 0, entry.todo);
@@ -2092,6 +2118,10 @@ function app() {
 
     async loadResults() {
       if (!this.currentMeetingId) return;
+      // Clear stale undo entries when switching meetings — keep current meeting's entries only.
+      const stale = this.recentlyDeletedTodos.filter(e => e.meetingId !== this.currentMeetingId);
+      for (const e of stale) clearTimeout(e.timerId);
+      this.recentlyDeletedTodos = this.recentlyDeletedTodos.filter(e => e.meetingId === this.currentMeetingId);
       const base = `/api/meetings/${this.currentMeetingId}/data`;
       const [meetRes, sumRes, todRes, decRes, rskRes] = await Promise.all([
         fetch(`${base}/meeting`).then(r => r.json()),
