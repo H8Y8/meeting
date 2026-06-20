@@ -898,7 +898,48 @@
 
       <!-- Content render -->
       <div x-show="hasSummary" class="bg-white rounded-xl border border-slate-200 p-6 sm:p-8">
-        <div class="prose max-w-none" x-html="summaryHtml"></div>
+        <!-- Lock chip -->
+        <div x-show="summaryLocked" class="mb-3 flex items-center gap-2 text-xs">
+          <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            <span aria-hidden="true">🔒</span>
+            已手動編輯 — 重跑 AI 不會覆蓋
+          </span>
+          <button
+            type="button"
+            @click="unlockSummary()"
+            class="text-amber-700 hover:text-amber-900 underline cursor-pointer"
+          >解鎖</button>
+        </div>
+        <!-- Render vs. edit -->
+        <div x-show="!editingSummary" class="relative group">
+          <button
+            type="button"
+            @click="startEditSummary()"
+            class="absolute top-2 right-2 text-xs px-2 py-1 rounded bg-white border border-slate-200 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            :aria-label="'編輯摘要'"
+          >✏️ 點擊編輯</button>
+          <div
+            class="prose max-w-none rounded-lg p-3 -m-3 hover:bg-slate-50 cursor-text transition-colors"
+            x-html="summaryHtml"
+            @click="startEditSummary()"
+          ></div>
+        </div>
+        <div x-show="editingSummary">
+          <textarea
+            id="summary-editor"
+            x-init="$el.value = summaryMarkdown"
+            :disabled="savingSummary"
+            @blur="saveSummary($event.target.value)"
+            @keydown.escape.prevent="cancelEditSummary()"
+            rows="20"
+            class="w-full px-4 py-3 border border-slate-300 rounded-lg font-mono text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 disabled:bg-slate-100"
+          ></textarea>
+          <div class="mt-2 flex items-center justify-between text-xs text-slate-500">
+            <span>按 ESC 取消、點擊其他位置自動儲存</span>
+            <span x-show="savingSummary" class="text-brand-600">儲存中…</span>
+            <span x-show="summaryError" class="text-red-600" x-text="summaryError"></span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1204,6 +1245,10 @@ function app() {
     ],
     meeting: {},
     summaryHtml: '',
+    summaryMarkdown: '',
+    editingSummary: false,
+    savingSummary: false,
+    summaryError: '',
     todos: [],
     decisions: [],
     risks: [],
@@ -1360,7 +1405,7 @@ function app() {
         this.currentMeetingId = this.meetings[0]?.id || null;
         localStorage.setItem('lastMeetingId', this.currentMeetingId || '');
         if (this.currentMeetingId) await this.loadResults();
-        else { this.meeting = {}; this.summaryHtml = ''; this.hasSummary = false; this.todos = []; this.decisions = []; this.risks = []; }
+        else { this.meeting = {}; this.summaryHtml = ''; this.summaryMarkdown = ''; this.editingSummary = false; this.hasSummary = false; this.todos = []; this.decisions = []; this.risks = []; }
       }
     },
 
@@ -1550,6 +1595,80 @@ function app() {
       }
     },
 
+    get summaryLocked() {
+      return !!(this.currentMeeting && this.currentMeeting.edits && this.currentMeeting.edits.summary);
+    },
+
+    startEditSummary() {
+      if (!this.hasSummary && !this.summaryMarkdown) return;
+      this.summaryError = '';
+      this.editingSummary = true;
+      this.$nextTick(() => {
+        const ta = document.getElementById('summary-editor');
+        if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+      });
+    },
+
+    cancelEditSummary() {
+      this.editingSummary = false;
+      this.summaryError = '';
+      // summaryMarkdown stays the same; textarea will discard typed value
+    },
+
+    async saveSummary(newContent) {
+      if (!this.currentMeetingId) return;
+      if (newContent === this.summaryMarkdown) {
+        this.editingSummary = false;
+        return;
+      }
+      this.savingSummary = true;
+      this.summaryError = '';
+      try {
+        const res = await fetch(`/api/meetings/${this.currentMeetingId}/data/summary`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: newContent }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+        this.summaryMarkdown = newContent;
+        this.summaryHtml = marked.parse(newContent);
+        this.hasSummary = newContent.trim().length > 0;
+        this._applyEdits(data.edits);
+        this.editingSummary = false;
+      } catch (e) {
+        console.error('saveSummary failed', e);
+        this.summaryError = '儲存失敗：' + (e.message || e);
+      } finally {
+        this.savingSummary = false;
+      }
+    },
+
+    async unlockSummary() {
+      if (!this.currentMeetingId) return;
+      if (!confirm('解鎖後下次重跑 AI 分析會覆蓋你的編輯，確定？')) return;
+      try {
+        const res = await fetch(`/api/meetings/${this.currentMeetingId}/edit-lock`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ field: 'summary', locked: false }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+        this._applyEdits(data.edits);
+      } catch (e) {
+        alert('解鎖失敗：' + (e.message || e));
+      }
+    },
+
+    _applyEdits(edits) {
+      // Mirror server-side edits into the local meetings array entry so
+      // currentMeeting.edits reflects the lock state without refetching.
+      if (!edits || !this.currentMeetingId) return;
+      const m = this.meetings.find(x => x.id === this.currentMeetingId);
+      if (m) m.edits = { summary: !!edits.summary, todos: !!edits.todos };
+    },
+
     async loadSpeakers() {
       if (!this.currentMeetingId) return;
       // Load skipped-speakers from localStorage for this meeting
@@ -1730,7 +1849,8 @@ function app() {
         meetRes.segments = meetRes.segments.map((s, i) => ({ ...s, _idx: i, _expanded: false }));
       }
       this.meeting = meetRes;
-      this.summaryHtml = marked.parse(sumRes.content || '');
+      this.summaryMarkdown = sumRes && typeof sumRes.content === 'string' ? sumRes.content : '';
+      this.summaryHtml = marked.parse(this.summaryMarkdown);
       this.hasSummary = !!(sumRes && typeof sumRes.content === 'string' && sumRes.content.trim().length > 0);
       this.todos = todRes;
       this.decisions = decRes;
