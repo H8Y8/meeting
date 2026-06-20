@@ -960,39 +960,137 @@
         </div>
       </div>
 
+      <!-- Lock chip + global save indicator -->
+      <div x-show="todosLocked || todosSaving || todosError" class="mb-3 flex items-center gap-2 text-xs flex-wrap">
+        <template x-if="todosLocked">
+          <span class="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            <span aria-hidden="true">🔒</span>
+            已手動編輯 — 重跑 AI 不會覆蓋
+          </span>
+        </template>
+        <button
+          x-show="todosLocked"
+          type="button"
+          @click="unlockTodos()"
+          class="text-amber-700 hover:text-amber-900 underline cursor-pointer"
+        >解鎖</button>
+        <span x-show="todosSaving" class="text-brand-600">儲存中…</span>
+        <span x-show="todosError" class="text-red-600" x-text="todosError"></span>
+      </div>
+
       <!-- Content render -->
       <div x-show="todos.length > 0" class="grid gap-4 sm:grid-cols-2">
-        <template x-for="(item, i) in todos" :key="i">
-          <div class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow cursor-default">
-            <div class="flex items-start justify-between gap-2 mb-3">
-              <h3 class="text-sm font-semibold text-slate-800 leading-snug" x-text="item.task"></h3>
+        <template x-for="item in todos" :key="item.id">
+          <div
+            class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow relative"
+            :class="{ 'opacity-60': item.done }"
+          >
+            <!-- Top row: checkbox + task -->
+            <div class="flex items-start gap-2 mb-3">
+              <input
+                type="checkbox"
+                :checked="item.done"
+                @change="toggleTodoDone(item)"
+                class="mt-0.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 cursor-pointer"
+                :aria-label="item.done ? '取消完成' : '標記完成'"
+              >
+              <div class="flex-1 min-w-0">
+                <h3
+                  x-show="editingTodoField !== item.id + ':task'"
+                  @click="startEditTodo(item.id, 'task')"
+                  class="text-sm font-semibold text-slate-800 leading-snug cursor-text hover:bg-slate-50 rounded px-1 -mx-1"
+                  :class="{ 'line-through': item.done }"
+                  x-text="item.task || '(未填寫)'"
+                ></h3>
+                <input
+                  x-show="editingTodoField === item.id + ':task'"
+                  :data-todo-edit="item.id + ':task'"
+                  :value="item.task"
+                  @blur="commitEditTodo(item.id, 'task', $event.target.value)"
+                  @keydown.escape.prevent="editingTodoField = null"
+                  @keydown.enter.prevent="$event.target.blur()"
+                  class="w-full px-1 py-0.5 border border-brand-300 rounded text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+              </div>
               <span
                 :class="item.confidence === 'high' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'"
                 class="flex-shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full"
                 x-text="item.confidence === 'high' ? '高信心' : '中信心'"
               ></span>
             </div>
+
             <div class="space-y-1.5 text-xs text-slate-500">
-              <div class="flex items-center gap-2" x-show="item.owner">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                <span x-text="item.owner"></span>
-              </div>
-              <div class="flex items-center gap-2" x-show="!item.owner">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
-                <span class="italic text-slate-400">未指定負責人</span>
-              </div>
+              <!-- Owner -->
               <div class="flex items-center gap-2">
-                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-                <span x-text="item.deadline || '未定'"></span>
+                <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                <span
+                  x-show="editingTodoField !== item.id + ':owner'"
+                  @click="startEditTodo(item.id, 'owner')"
+                  class="cursor-text hover:bg-slate-50 rounded px-1 -mx-1"
+                >
+                  <span x-show="item.owner" x-text="item.owner"></span>
+                  <span x-show="!item.owner" class="italic text-slate-400">＋ 負責人</span>
+                </span>
+                <input
+                  x-show="editingTodoField === item.id + ':owner'"
+                  :data-todo-edit="item.id + ':owner'"
+                  :value="item.owner || ''"
+                  @blur="commitEditTodo(item.id, 'owner', $event.target.value)"
+                  @keydown.escape.prevent="editingTodoField = null"
+                  @keydown.enter.prevent="$event.target.blur()"
+                  class="flex-1 px-1 py-0.5 border border-brand-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+              </div>
+
+              <!-- Deadline -->
+              <div class="flex items-center gap-2">
+                <svg class="w-3.5 h-3.5 text-slate-400 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                <span
+                  x-show="editingTodoField !== item.id + ':deadline'"
+                  @click="startEditTodo(item.id, 'deadline')"
+                  class="cursor-text hover:bg-slate-50 rounded px-1 -mx-1"
+                  x-text="item.deadline || '未定'"
+                ></span>
+                <input
+                  x-show="editingTodoField === item.id + ':deadline'"
+                  :data-todo-edit="item.id + ':deadline'"
+                  type="date"
+                  :value="item.deadline || ''"
+                  @change="commitEditTodo(item.id, 'deadline', $event.target.value)"
+                  @blur="editingTodoField = null"
+                  @keydown.escape.prevent="editingTodoField = null"
+                  class="px-1 py-0.5 border border-brand-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
               </div>
             </div>
-            <p class="text-xs text-slate-500 mt-3 leading-relaxed" x-show="item.notes" x-text="item.notes"></p>
-            <div class="mt-3 pt-3 border-t border-slate-100">
+
+            <!-- Notes -->
+            <div class="mt-3">
+              <p
+                x-show="editingTodoField !== item.id + ':notes'"
+                @click="startEditTodo(item.id, 'notes')"
+                class="text-xs text-slate-500 leading-relaxed cursor-text hover:bg-slate-50 rounded px-1 -mx-1 min-h-[1.25rem]"
+                x-text="item.notes || '＋ 補充說明'"
+                :class="{ 'italic text-slate-400': !item.notes }"
+              ></p>
+              <textarea
+                x-show="editingTodoField === item.id + ':notes'"
+                :data-todo-edit="item.id + ':notes'"
+                :value="item.notes || ''"
+                @blur="commitEditTodo(item.id, 'notes', $event.target.value)"
+                @keydown.escape.prevent="editingTodoField = null"
+                rows="2"
+                class="w-full px-2 py-1 border border-brand-300 rounded text-xs focus:outline-none focus:ring-2 focus:ring-brand-500"
+              ></textarea>
+            </div>
+
+            <!-- Source segment link (only when source exists) -->
+            <div class="mt-3 pt-3 border-t border-slate-100" x-show="item.source_segment_idx && item.source_segment_idx.length > 0">
               <button
                 @click="jumpToSegment(item.source_segment_idx?.[0])"
                 class="text-xs text-brand-600 hover:text-brand-800 font-medium cursor-pointer"
               >
-                <span x-text="'查看來源段落 #' + item.source_segment_idx?.join(', #')"></span>
+                <span x-text="'查看來源段落 #' + (item.source_segment_idx || []).join(', #')"></span>
               </button>
             </div>
           </div>
@@ -1249,6 +1347,11 @@ function app() {
     editingSummary: false,
     savingSummary: false,
     summaryError: '',
+    // Todos editing state
+    todosSaveTimer: null,
+    todosSaving: false,
+    todosError: '',
+    editingTodoField: null,  // '<todoId>:<field>'
     todos: [],
     decisions: [],
     risks: [],
@@ -1669,6 +1772,89 @@ function app() {
       if (m) m.edits = { summary: !!edits.summary, todos: !!edits.todos };
     },
 
+    get todosLocked() {
+      return !!(this.currentMeeting && this.currentMeeting.edits && this.currentMeeting.edits.todos);
+    },
+
+    ensureTodoIds() {
+      // Legacy todos may not have id/done — backfill in memory.
+      let mutated = false;
+      for (const t of this.todos) {
+        if (!t.id) { t.id = crypto.randomUUID(); mutated = true; }
+        if (t.done === undefined) { t.done = false; mutated = true; }
+      }
+      return mutated;
+    },
+
+    queueTodosSave() {
+      if (this.todosSaveTimer) clearTimeout(this.todosSaveTimer);
+      this.todosSaveTimer = setTimeout(() => this.saveTodos(), 500);
+    },
+
+    async saveTodos() {
+      if (!this.currentMeetingId) return;
+      this.todosSaving = true;
+      this.todosError = '';
+      try {
+        const res = await fetch(`/api/meetings/${this.currentMeetingId}/data/todos`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ todos: this.todos }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+        this._applyEdits(data.edits);
+      } catch (e) {
+        console.error('saveTodos failed', e);
+        this.todosError = '儲存失敗：' + (e.message || e);
+      } finally {
+        this.todosSaving = false;
+      }
+    },
+
+    async unlockTodos() {
+      if (!this.currentMeetingId) return;
+      if (!confirm('解鎖後下次重跑 AI 分析會覆蓋你的編輯，確定？')) return;
+      try {
+        const res = await fetch(`/api/meetings/${this.currentMeetingId}/edit-lock`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ field: 'todos', locked: false }),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+        this._applyEdits(data.edits);
+      } catch (e) {
+        alert('解鎖失敗：' + (e.message || e));
+      }
+    },
+
+    startEditTodo(todoId, field) {
+      this.editingTodoField = `${todoId}:${field}`;
+      this.$nextTick(() => {
+        const el = document.querySelector(`[data-todo-edit="${todoId}:${field}"]`);
+        if (el) { el.focus(); if (el.select) el.select(); }
+      });
+    },
+
+    commitEditTodo(todoId, field, value) {
+      const t = this.todos.find(x => x.id === todoId);
+      if (!t) { this.editingTodoField = null; return; }
+      const next = typeof value === 'string' ? value.trim() : value;
+      if (field === 'owner' || field === 'deadline' || field === 'notes') {
+        t[field] = next || null;
+      } else {
+        t[field] = next;
+      }
+      this.editingTodoField = null;
+      this.queueTodosSave();
+    },
+
+    toggleTodoDone(todo) {
+      todo.done = !todo.done;
+      this.queueTodosSave();
+    },
+
     async loadSpeakers() {
       if (!this.currentMeetingId) return;
       // Load skipped-speakers from localStorage for this meeting
@@ -1855,6 +2041,10 @@ function app() {
       this.todos = todRes;
       this.decisions = decRes;
       this.risks = rskRes;
+      if (this.ensureTodoIds()) {
+        // No silent server write — server already seeds on AI emit. Only
+        // in-memory backfill for legacy data. Saving is deferred to a real edit.
+      }
     },
 
     get currentMeeting() {
