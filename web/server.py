@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
 
 BASE = Path(__file__).resolve().parent.parent
 MEETINGS_DIR = BASE / "data" / "meetings"
@@ -33,10 +33,17 @@ def _meeting_dir(meeting_id: str) -> Path:
 def _meeting_meta(meeting_id: str) -> dict:
     """Read meeting index metadata."""
     d = _meeting_dir(meeting_id)
-    meta_path = d / "meta.json"
-    if meta_path.exists():
-        return json.loads(meta_path.read_text(encoding="utf-8"))
-    return {"id": meeting_id, "created": "", "audio_file": "", "status": "unknown"}
+    meta_file = d / "meta.json"
+    if meta_file.exists():
+        meta = json.loads(meta_file.read_text(encoding="utf-8"))
+    else:
+        meta = {"id": meeting_id, "created": "", "audio_file": "", "status": "unknown"}
+    edits = meta.get("edits") or {}
+    meta["edits"] = {
+        "summary": bool(edits.get("summary", False)),
+        "todos": bool(edits.get("todos", False)),
+    }
+    return meta
 
 
 def _save_meeting_meta(meeting_id: str, meta: dict):
@@ -140,12 +147,70 @@ async def get_summary(meeting_id: str):
     return {"content": p.read_text(encoding="utf-8")}
 
 
+@app.put("/api/meetings/{meeting_id}/data/summary")
+async def put_summary(meeting_id: str, body: dict):
+    content = body.get("content")
+    if not isinstance(content, str):
+        return JSONResponse({"error": "content must be a string"}, status_code=400)
+    d = _meeting_dir(meeting_id)
+    if not d.exists():
+        return JSONResponse({"error": "meeting not found"}, status_code=404)
+    out_dir = d / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "meeting_summary.md").write_text(content, encoding="utf-8")
+    meta = _meeting_meta(meeting_id)
+    meta["edits"]["summary"] = True
+    _save_meeting_meta(meeting_id, meta)
+    return {"ok": True, "edits": meta["edits"]}
+
+
 @app.get("/api/meetings/{meeting_id}/data/todos")
 async def get_todos(meeting_id: str):
     p = _get_data_path(meeting_id, "output", "meeting_todos.json")
     if not p.exists():
         return []
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+@app.put("/api/meetings/{meeting_id}/data/todos")
+async def put_todos(meeting_id: str, body: dict):
+    todos = body.get("todos")
+    if not isinstance(todos, list):
+        return JSONResponse({"error": "todos must be a list"}, status_code=400)
+    for i, item in enumerate(todos):
+        if not isinstance(item, dict):
+            return JSONResponse({"error": f"todos[{i}] must be an object"}, status_code=400)
+        if not isinstance(item.get("task"), str):
+            return JSONResponse({"error": f"todos[{i}].task must be a string"}, status_code=400)
+    d = _meeting_dir(meeting_id)
+    if not d.exists():
+        return JSONResponse({"error": "meeting not found"}, status_code=404)
+    out_dir = d / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "meeting_todos.json").write_text(
+        json.dumps(todos, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    meta = _meeting_meta(meeting_id)
+    meta["edits"]["todos"] = True
+    _save_meeting_meta(meeting_id, meta)
+    return {"ok": True, "edits": meta["edits"]}
+
+
+@app.put("/api/meetings/{meeting_id}/edit-lock")
+async def put_edit_lock(meeting_id: str, body: dict):
+    field = body.get("field")
+    locked = body.get("locked")
+    if field not in ("summary", "todos"):
+        return JSONResponse({"error": "field must be 'summary' or 'todos'"}, status_code=400)
+    if not isinstance(locked, bool):
+        return JSONResponse({"error": "locked must be a boolean"}, status_code=400)
+    d = _meeting_dir(meeting_id)
+    if not d.exists():
+        return JSONResponse({"error": "meeting not found"}, status_code=404)
+    meta = _meeting_meta(meeting_id)
+    meta["edits"][field] = locked
+    _save_meeting_meta(meeting_id, meta)
+    return {"ok": True, "edits": meta["edits"]}
 
 
 @app.get("/api/meetings/{meeting_id}/data/decisions")
