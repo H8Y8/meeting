@@ -1694,6 +1694,16 @@ function app() {
         this.pollTimer = null;
         await this.loadMeetings();
         await this.loadResults();
+        await this.loadSpeakers();
+        await this.$nextTick();
+        const el = document.getElementById('speaker-mapping-section');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.classList.add('ring-2', 'ring-brand-400', 'animate-pulse');
+          setTimeout(() => {
+            el.classList.remove('ring-2', 'ring-brand-400', 'animate-pulse');
+          }, 1500);
+        }
       } else if (data.status === 'error') {
         clearInterval(this.pollTimer);
         this.pollTimer = null;
