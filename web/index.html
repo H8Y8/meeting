@@ -982,9 +982,17 @@
       <div x-show="todos.length > 0" class="grid gap-4 sm:grid-cols-2">
         <template x-for="item in todos" :key="item.id">
           <div
-            class="bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow relative"
+            class="group bg-white rounded-xl border border-slate-200 p-5 hover:shadow-md transition-shadow relative"
             :class="{ 'opacity-60': item.done }"
           >
+            <button
+              type="button"
+              @click="deleteTodo(item.id)"
+              class="absolute top-2 right-2 w-7 h-7 rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              :aria-label="'刪除：' + (item.task || '未命名項目')"
+            >
+              <svg class="w-4 h-4 mx-auto" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"/></svg>
+            </button>
             <!-- Top row: checkbox + task -->
             <div class="flex items-start gap-2 mb-3">
               <input
@@ -1093,6 +1101,27 @@
                 <span x-text="'查看來源段落 #' + (item.source_segment_idx || []).join(', #')"></span>
               </button>
             </div>
+          </div>
+        </template>
+      </div>
+      <!-- Add new todo (only for meetings that finished pipeline) -->
+      <button
+        x-show="currentMeeting.status === 'done'"
+        type="button"
+        @click="addTodo()"
+        class="mt-4 w-full px-4 py-3 border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-xl text-sm text-slate-500 hover:text-brand-700 hover:bg-brand-50/30 transition-colors cursor-pointer"
+      >＋ 新增待辦</button>
+
+      <!-- Undo toasts -->
+      <div class="fixed bottom-24 right-6 z-40 space-y-2 max-w-sm">
+        <template x-for="entry in recentlyDeletedTodos" :key="entry.token">
+          <div class="bg-slate-900 text-white text-xs rounded-lg shadow-lg px-4 py-3 flex items-center justify-between gap-3">
+            <span>已刪除「<span x-text="entry.todo.task || '未命名'"></span>」</span>
+            <button
+              type="button"
+              @click="undoDeleteTodo(entry.token)"
+              class="text-brand-300 hover:text-white font-semibold cursor-pointer"
+            >復原</button>
           </div>
         </template>
       </div>
@@ -1352,6 +1381,7 @@ function app() {
     todosSaving: false,
     todosError: '',
     editingTodoField: null,  // '<todoId>:<field>'
+    recentlyDeletedTodos: [],  // [{token, todo, index, timerId}]
     todos: [],
     decisions: [],
     risks: [],
@@ -1852,6 +1882,45 @@ function app() {
 
     toggleTodoDone(todo) {
       todo.done = !todo.done;
+      this.queueTodosSave();
+    },
+
+    addTodo() {
+      const t = {
+        id: crypto.randomUUID(),
+        task: '',
+        owner: null,
+        deadline: null,
+        source_segment_idx: [],
+        confidence: 'medium',
+        notes: '',
+        done: false,
+      };
+      this.todos.push(t);
+      this.queueTodosSave();
+      // Open the task field for the new card immediately
+      this.startEditTodo(t.id, 'task');
+    },
+
+    deleteTodo(todoId) {
+      const idx = this.todos.findIndex(x => x.id === todoId);
+      if (idx < 0) return;
+      const removed = this.todos.splice(idx, 1)[0];
+      const token = crypto.randomUUID();
+      const timerId = setTimeout(() => {
+        this.recentlyDeletedTodos = this.recentlyDeletedTodos.filter(r => r.token !== token);
+      }, 5000);
+      this.recentlyDeletedTodos.push({ token, todo: removed, index: idx, timerId });
+      this.queueTodosSave();
+    },
+
+    undoDeleteTodo(token) {
+      const entry = this.recentlyDeletedTodos.find(r => r.token === token);
+      if (!entry) return;
+      clearTimeout(entry.timerId);
+      const insertAt = Math.min(entry.index, this.todos.length);
+      this.todos.splice(insertAt, 0, entry.todo);
+      this.recentlyDeletedTodos = this.recentlyDeletedTodos.filter(r => r.token !== token);
       this.queueTodosSave();
     },
 
