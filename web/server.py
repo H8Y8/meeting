@@ -4,6 +4,7 @@ import asyncio
 import json
 import shutil
 import time
+import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File
@@ -808,11 +809,28 @@ async def start_analysis(body: dict | None = None):
                 _analysis_log.append("  警告：未能解析出摘要，嘗試直接使用回應全文")
                 sections["summary"] = content
 
-            # Write files
+            # Seed stable id + done flag on every todo before write
+            for t in sections.get("todos", []):
+                if isinstance(t, dict):
+                    t.setdefault("id", str(uuid.uuid4()))
+                    t.setdefault("done", False)
+
+            # Write files (respect manual edit locks for summary/todos)
             _analysis_log.append(f"[4/4] 寫入檔案...")
-            (out_dir / "meeting_summary.md").write_text(sections["summary"], encoding="utf-8")
-            (out_dir / "meeting_todos.json").write_text(
-                json.dumps(sections["todos"], ensure_ascii=False, indent=2), encoding="utf-8")
+            current_meta = _meeting_meta(meeting_id)
+            current_edits = current_meta.get("edits", {})
+
+            if current_edits.get("summary"):
+                _analysis_log.append("  摘要已手動鎖定，跳過更新")
+            else:
+                (out_dir / "meeting_summary.md").write_text(sections["summary"], encoding="utf-8")
+
+            if current_edits.get("todos"):
+                _analysis_log.append("  待辦已手動鎖定，跳過更新")
+            else:
+                (out_dir / "meeting_todos.json").write_text(
+                    json.dumps(sections["todos"], ensure_ascii=False, indent=2), encoding="utf-8")
+
             (out_dir / "meeting_decisions.json").write_text(
                 json.dumps(sections["decisions"], ensure_ascii=False, indent=2), encoding="utf-8")
             (out_dir / "meeting_risks.json").write_text(
