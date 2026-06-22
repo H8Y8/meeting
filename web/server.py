@@ -67,6 +67,101 @@ def _save_meeting_meta(meeting_id: str, meta: dict):
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _reconcile_status(meeting_id: str, meta: dict) -> tuple[dict, bool]:
+    """Reconcile a meeting's persisted status against real-world state.
+
+    Returns (maybe_modified_meta, changed). Caller is responsible for writing
+    back to disk if `changed` is True.
+    """
+    changed = False
+    d = _meeting_dir(meeting_id)
+    has_meeting_json = (d / "intermediate" / "meeting.json").exists()
+    has_summary = (d / "output" / "meeting_summary.md").exists()
+    has_input = (d / "input").exists() and any((d / "input").iterdir())
+
+    original_status = meta.get("status")
+
+    def set_status(new_status, **extras):
+        nonlocal changed
+        if meta.get("status") != new_status:
+            meta["status"] = new_status
+            changed = True
+        for k, v in extras.items():
+            if meta.get(k) != v:
+                meta[k] = v
+                changed = True
+
+    # Rule 1: live pipeline takes precedence
+    if _pipeline_status == "running" and _pipeline_meeting_id == meeting_id:
+        set_status("transcribing")
+        return meta, changed
+
+    # Rule 2: live analysis takes precedence
+    if _analysis_status == "running" and _analysis_meeting_id == meeting_id:
+        set_status("analyzing")
+        return meta, changed
+
+    # Rule 3: orphan transcribing
+    if original_status == "transcribing":
+        if has_meeting_json:
+            set_status("ready_for_analysis")
+        else:
+            set_status(
+                "error",
+                last_error_at="transcribe",
+                last_error_msg="pipeline interrupted by server restart",
+            )
+        return meta, changed
+
+    # Rule 4: orphan analyzing
+    if original_status == "analyzing":
+        if has_summary:
+            set_status("done")
+        else:
+            set_status(
+                "error",
+                last_error_at="analyze",
+                last_error_msg="analysis interrupted by server restart",
+            )
+        return meta, changed
+
+    # Rule 5: legacy migration (status missing, unknown, or old "processing")
+    if original_status in (None, "unknown", "processing"):
+        if has_summary:
+            mtime = (d / "output" / "meeting_summary.md").stat().st_mtime
+            set_status(
+                "done",
+                analysis_completed_at=time.strftime(
+                    "%Y-%m-%dT%H:%M:%S", time.localtime(mtime)
+                ),
+            )
+        elif has_meeting_json:
+            set_status("ready_for_analysis")
+        elif has_input:
+            set_status("uploaded")
+        else:
+            set_status(
+                "error",
+                last_error_at=None,
+                last_error_msg="unknown legacy state",
+            )
+        return meta, changed
+
+    # Rule 6: legacy `done` without analysis_completed_at — backfill
+    if original_status == "done" and meta.get("analysis_completed_at") is None and has_summary:
+        mtime = (d / "output" / "meeting_summary.md").stat().st_mtime
+        set_status(
+            "done",
+            analysis_completed_at=time.strftime(
+                "%Y-%m-%dT%H:%M:%S", time.localtime(mtime)
+            ),
+        )
+        return meta, changed
+
+    # All other cases: status is one of MEETING_STATUSES and consistent
+    return meta, changed
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     return FileResponse(Path(__file__).parent / "index.html")
