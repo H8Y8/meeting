@@ -296,3 +296,18 @@ def test_on_analyze_complete_failure_sets_error(tmp_meetings):
     assert raw["status"] == "error"
     assert raw["last_error_at"] == "analyze"
     assert "quota" in raw["last_error_msg"]
+
+
+def test_run_claude_has_no_raw_meta_status_writes():
+    """Regression: _run_claude must use _on_analyze_complete, not manual meta writes."""
+    import inspect
+    from web import server
+    src = inspect.getsource(server.start_analysis)
+    # Find the _run_claude body within start_analysis
+    # Assert no raw 'meta["status"] =' inside _run_claude region
+    claude_start = src.find("async def _run_claude")
+    assert claude_start != -1, "_run_claude not found in start_analysis"
+    claude_end = src.find("\n    if ai_cfg[\"provider\"]", claude_start)
+    assert claude_end != -1, "end marker not found"
+    claude_body = src[claude_start:claude_end]
+    assert 'meta["status"]' not in claude_body, "_run_claude should use _on_analyze_complete, not raw meta writes"

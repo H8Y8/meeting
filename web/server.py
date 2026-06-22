@@ -1041,11 +1041,10 @@ async def start_analysis(body: dict | None = None):
                     if f.is_file():
                         shutil.copy2(f, DATA_OUTPUT / f.name)
 
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "done"
-            _save_meeting_meta(meeting_id, meta)
+            _on_analyze_complete(meeting_id, ok=(proc.returncode == 0), error_msg=None if proc.returncode == 0 else f"claude CLI exit {proc.returncode}")
         except Exception as e:
             _analysis_log.append(f"ERROR: {e}")
+            _on_analyze_complete(meeting_id, ok=False, error_msg=str(e))
             _analysis_status = "error"
 
     if ai_cfg["provider"] == "claude":
