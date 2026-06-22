@@ -273,3 +273,26 @@ def test_on_pipeline_complete_failure_sets_error(tmp_meetings):
     assert raw["status"] == "error"
     assert raw["last_error_at"] == "transcribe"
     assert "make failed" in raw["last_error_msg"]
+
+
+# ── analyze completion ─────────────────────────────────────
+
+
+def test_on_analyze_complete_success_sets_done_with_timestamp(tmp_meetings):
+    make_meeting(tmp_meetings, "m1", status="analyzing", has_meeting_json=True, has_summary=True)
+    server._on_analyze_complete("m1", ok=True)
+
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] == "done"
+    assert raw["analysis_completed_at"] is not None
+    assert raw["last_error_at"] is None
+
+
+def test_on_analyze_complete_failure_sets_error(tmp_meetings):
+    make_meeting(tmp_meetings, "m1", status="analyzing", has_meeting_json=True)
+    server._on_analyze_complete("m1", ok=False, error_msg="API quota exceeded")
+
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] == "error"
+    assert raw["last_error_at"] == "analyze"
+    assert "quota" in raw["last_error_msg"]

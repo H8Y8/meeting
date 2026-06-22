@@ -189,6 +189,20 @@ def _on_pipeline_complete(meeting_id: str, returncode: int, error_msg: str | Non
     _save_meeting_meta(meeting_id, meta)
 
 
+def _on_analyze_complete(meeting_id: str, ok: bool, error_msg: str | None = None) -> None:
+    meta = _meeting_meta(meeting_id)
+    if ok:
+        meta["status"] = "done"
+        meta["analysis_completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        meta["last_error_at"] = None
+        meta["last_error_msg"] = None
+    else:
+        meta["status"] = "error"
+        meta["last_error_at"] = "analyze"
+        meta["last_error_msg"] = error_msg or "analysis failed"
+    _save_meeting_meta(meeting_id, meta)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     return FileResponse(Path(__file__).parent / "index.html")
@@ -875,6 +889,11 @@ async def start_analysis(body: dict | None = None):
     _analysis_status = "running"
     _analysis_meeting_id = meeting_id
 
+    meta["status"] = "analyzing"
+    meta["last_error_at"] = None
+    meta["last_error_msg"] = None
+    _save_meeting_meta(meeting_id, meta)
+
     async def _run_api():
         global _analysis_status
         try:
@@ -920,7 +939,9 @@ async def start_analysis(body: dict | None = None):
                     },
                 )
                 if resp.status_code != 200:
-                    _analysis_log.append(f"  API 錯誤 {resp.status_code}: {resp.text[:500]}")
+                    err_msg = f"API 錯誤 {resp.status_code}: {resp.text[:500]}"
+                    _analysis_log.append(f"  {err_msg}")
+                    _on_analyze_complete(meeting_id, ok=False, error_msg=err_msg)
                     _analysis_status = "error"
                     return
 
@@ -969,9 +990,7 @@ async def start_analysis(body: dict | None = None):
                 if f.is_file():
                     shutil.copy2(f, DATA_OUTPUT / f.name)
 
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "done"
-            _save_meeting_meta(meeting_id, meta)
+            _on_analyze_complete(meeting_id, ok=True)
 
             _analysis_log.append(f"分析完成！摘要 {len(sections['summary'])} 字 / "
                                  f"待辦 {len(sections['todos'])} 項 / "
@@ -981,6 +1000,7 @@ async def start_analysis(body: dict | None = None):
 
         except Exception as e:
             _analysis_log.append(f"ERROR: {e}")
+            _on_analyze_complete(meeting_id, ok=False, error_msg=str(e))
             _analysis_status = "error"
 
     async def _run_claude():
