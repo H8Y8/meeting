@@ -26,6 +26,16 @@ _pipeline_log: list[str] = []
 _pipeline_status: str = "idle"  # idle | running | done | error
 _pipeline_meeting_id: str | None = None
 
+# Meeting status constants
+MEETING_STATUSES: tuple[str, ...] = (
+    "uploaded",
+    "transcribing",
+    "ready_for_analysis",
+    "analyzing",
+    "done",
+    "error",
+)
+
 
 def _meeting_dir(meeting_id: str) -> Path:
     return MEETINGS_DIR / meeting_id
@@ -44,6 +54,10 @@ def _meeting_meta(meeting_id: str) -> dict:
         "summary": bool(edits.get("summary", False)),
         "todos": bool(edits.get("todos", False)),
     }
+    # New optional fields for state machine
+    meta.setdefault("last_error_at", None)
+    meta.setdefault("last_error_msg", None)
+    meta.setdefault("analysis_completed_at", None)
     return meta
 
 
