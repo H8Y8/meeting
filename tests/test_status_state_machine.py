@@ -311,3 +311,22 @@ def test_run_claude_has_no_raw_meta_status_writes():
     assert claude_end != -1, "end marker not found"
     claude_body = src[claude_start:claude_end]
     assert 'meta["status"]' not in claude_body, "_run_claude should use _on_analyze_complete, not raw meta writes"
+
+
+# ── GET /api/meetings/{id} ─────────────────────────────────
+
+
+def test_get_single_meeting_returns_reconciled(client, tmp_meetings):
+    # Legacy meeting in old "processing" state with meeting.json present
+    make_meeting(tmp_meetings, "m1", status="processing", has_meeting_json=True)
+    resp = client.get("/api/meetings/m1")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ready_for_analysis"
+    assert body["last_error_at"] is None
+    assert body["analysis_completed_at"] is None
+
+
+def test_get_single_meeting_404_when_missing(client):
+    resp = client.get("/api/meetings/m_does_not_exist")
+    assert resp.status_code == 404

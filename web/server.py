@@ -225,6 +225,18 @@ async def list_meetings():
     return meetings
 
 
+@app.get("/api/meetings/{meeting_id}")
+async def get_meeting(meeting_id: str):
+    """Get a single meeting's reconciled metadata."""
+    d = _meeting_dir(meeting_id)
+    if not d.exists():
+        return JSONResponse({"error": "meeting not found"}, status_code=404)
+    meta = _meeting_meta(meeting_id)
+    has_results = (d / "intermediate" / "meeting.json").exists()
+    meta["has_results"] = has_results
+    return meta
+
+
 @app.post("/api/meetings")
 async def create_meeting(file: UploadFile = File(...)):
     """Create a new meeting by uploading audio."""
