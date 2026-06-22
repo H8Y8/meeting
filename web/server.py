@@ -165,6 +165,30 @@ def _reconcile_status(meeting_id: str, meta: dict) -> tuple[dict, bool]:
     return meta, changed
 
 
+def _on_pipeline_complete(meeting_id: str, returncode: int, error_msg: str | None = None) -> None:
+    """Called by pipeline _run() after subprocess exits. Copies artifacts + writes terminal status."""
+    meeting_d = _meeting_dir(meeting_id)
+    # Copy intermediate/output results to meeting dir
+    for src_dir, sub in [(DATA_INTERMEDIATE, "intermediate"), (DATA_OUTPUT, "output")]:
+        dst = meeting_d / sub
+        dst.mkdir(parents=True, exist_ok=True)
+        if src_dir.exists():
+            for f in src_dir.iterdir():
+                if f.is_file():
+                    shutil.copy2(f, dst / f.name)
+
+    meta = _meeting_meta(meeting_id)
+    if returncode == 0:
+        meta["status"] = "ready_for_analysis"
+        meta["last_error_at"] = None
+        meta["last_error_msg"] = None
+    else:
+        meta["status"] = "error"
+        meta["last_error_at"] = "transcribe"
+        meta["last_error_msg"] = error_msg or f"pipeline exited with code {returncode}"
+    _save_meeting_meta(meeting_id, meta)
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index():
     return FileResponse(Path(__file__).parent / "index.html")
@@ -502,7 +526,9 @@ async def start_pipeline(body: dict | None = None):
     _pipeline_status = "running"
     _pipeline_meeting_id = meeting_id
 
-    meta["status"] = "processing"
+    meta["status"] = "transcribing"
+    meta["last_error_at"] = None
+    meta["last_error_msg"] = None
     _save_meeting_meta(meeting_id, meta)
 
     async def _run():
@@ -517,27 +543,17 @@ async def start_pipeline(body: dict | None = None):
                 text = line.decode("utf-8", errors="replace").rstrip()
                 _pipeline_log.append(text)
             await _pipeline_proc.wait()
+            error_msg = None
+            if _pipeline_proc.returncode != 0:
+                # Capture tail of log for diagnostic
+                tail = "\n".join(_pipeline_log[-5:]) if _pipeline_log else ""
+                error_msg = f"pipeline exit {_pipeline_proc.returncode}: {tail}".strip()
             _pipeline_status = "done" if _pipeline_proc.returncode == 0 else "error"
-
-            # Copy results to meeting directory
-            meeting_d = _meeting_dir(meeting_id)
-            for src_dir, sub in [(DATA_INTERMEDIATE, "intermediate"), (DATA_OUTPUT, "output")]:
-                dst = meeting_d / sub
-                dst.mkdir(parents=True, exist_ok=True)
-                if src_dir.exists():
-                    for f in src_dir.iterdir():
-                        if f.is_file():
-                            shutil.copy2(f, dst / f.name)
-
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "done" if _pipeline_proc.returncode == 0 else "error"
-            _save_meeting_meta(meeting_id, meta)
+            _on_pipeline_complete(meeting_id, _pipeline_proc.returncode, error_msg)
         except Exception as e:
             _pipeline_log.append(f"ERROR: {e}")
             _pipeline_status = "error"
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "error"
-            _save_meeting_meta(meeting_id, meta)
+            _on_pipeline_complete(meeting_id, returncode=-1, error_msg=str(e))
 
     asyncio.create_task(_run())
     return {"status": "started", "meeting_id": meeting_id, "command": " ".join(cmd)}

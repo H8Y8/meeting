@@ -202,3 +202,74 @@ def test_meeting_meta_does_not_write_when_no_change(tmp_meetings, monkeypatch):
     _t.sleep(0.05)
     server._meeting_meta("m1")
     assert meta_path.stat().st_mtime == mtime_before
+
+
+# ── start_pipeline writes new status fields ────────────────
+
+
+def test_start_pipeline_writes_transcribing_and_clears_errors(client, tmp_meetings, monkeypatch):
+    # Prepare a meeting in error state with leftover error msgs
+    make_meeting(
+        tmp_meetings,
+        "m1",
+        status="error",
+        last_error_at="transcribe",
+        last_error_msg="prev failure",
+    )
+
+    # Stub subprocess so _run() does not actually invoke `make`
+    class _AsyncIter:
+        def __init__(self, lines):
+            self._lines = list(lines)
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            if not self._lines:
+                raise StopAsyncIteration
+            return self._lines.pop(0).encode("utf-8")
+
+    class _FakeProc:
+        returncode = 0
+        stdout = _AsyncIter([])
+        async def wait(self):
+            return 0
+
+    async def _fake_exec(*args, **kwargs):
+        return _FakeProc()
+
+    monkeypatch.setattr("asyncio.create_subprocess_exec", _fake_exec)
+
+    resp = client.post("/api/pipeline/start", json={"meeting_id": "m1"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body.get("status") == "started"
+
+    # Immediately re-read meta — _run() is async so it may or may not have completed,
+    # but the synchronous write should have set transcribing before returning.
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] in ("transcribing", "ready_for_analysis")  # depending on timing
+    assert raw["last_error_at"] is None
+    assert raw["last_error_msg"] is None
+
+
+def test_on_pipeline_complete_success_sets_ready_for_analysis(tmp_meetings):
+    make_meeting(tmp_meetings, "m1", status="transcribing")
+    # Simulate that pipeline produced meeting.json in DATA_INTERMEDIATE
+    server.DATA_INTERMEDIATE.mkdir(parents=True, exist_ok=True)
+    (server.DATA_INTERMEDIATE / "meeting.json").write_text("{}", encoding="utf-8")
+
+    server._on_pipeline_complete("m1", returncode=0)
+
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] == "ready_for_analysis"
+    assert raw["last_error_at"] is None
+
+
+def test_on_pipeline_complete_failure_sets_error(tmp_meetings):
+    make_meeting(tmp_meetings, "m1", status="transcribing")
+    server._on_pipeline_complete("m1", returncode=1, error_msg="make failed: exit 1")
+
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] == "error"
+    assert raw["last_error_at"] == "transcribe"
+    assert "make failed" in raw["last_error_msg"]
