@@ -58,6 +58,9 @@ def _meeting_meta(meeting_id: str) -> dict:
     meta.setdefault("last_error_at", None)
     meta.setdefault("last_error_msg", None)
     meta.setdefault("analysis_completed_at", None)
+    meta, changed = _reconcile_status(meeting_id, meta)
+    if changed:
+        _save_meeting_meta(meeting_id, meta)
     return meta
 
 
