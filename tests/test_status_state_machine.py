@@ -330,3 +330,21 @@ def test_get_single_meeting_returns_reconciled(client, tmp_meetings):
 def test_get_single_meeting_404_when_missing(client):
     resp = client.get("/api/meetings/m_does_not_exist")
     assert resp.status_code == 404
+
+
+# ── Regression: completion helpers bypass reconcile ────────
+
+
+def test_on_pipeline_complete_failure_does_not_emit_reconcile_interrupted_message(tmp_meetings):
+    """Regression: _on_pipeline_complete must bypass reconcile to avoid double-write
+    of 'pipeline interrupted by server restart' before the real error is recorded."""
+    make_meeting(tmp_meetings, "m1", status="transcribing")  # meta says transcribing
+    # Simulate live state: _pipeline_status has flipped to "error" before helper runs
+    # (this matches the actual call sequence in _run())
+    server._on_pipeline_complete("m1", returncode=2, error_msg="make: target failed")
+
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] == "error"
+    assert raw["last_error_at"] == "transcribe"
+    assert "make: target failed" in raw["last_error_msg"]
+    assert "interrupted by server restart" not in raw["last_error_msg"]

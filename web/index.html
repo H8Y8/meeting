@@ -500,7 +500,7 @@
         <!-- Speaker Mapping (after pipeline done) -->
         <div
           id="speaker-mapping-section"
-          x-show="currentMeetingId && currentMeeting.status === 'done'"
+          x-show="currentMeetingId && (currentMeeting.status === 'done' || currentMeeting.status === 'ready_for_analysis')"
           class="bg-white rounded-xl border border-slate-200 p-6 transition-all"
         >
           <div class="flex items-center justify-between mb-1">
@@ -1581,6 +1581,14 @@ function app() {
     async selectMeeting(id) {
       this.currentMeetingId = id;
       localStorage.setItem('lastMeetingId', id);
+      // Fetch fresh reconciled meta and update cache
+      try {
+        const fresh = await fetch(`/api/meetings/${id}`).then(r => r.ok ? r.json() : null);
+        if (fresh && !fresh.error) {
+          const idx = this.meetings.findIndex(m => m.id === id);
+          if (idx >= 0) this.meetings[idx] = fresh;
+        }
+      } catch (e) { /* ignore — list cache is fallback */ }
       this.isLoading = true;
       await this.loadResults();
       await this.loadSpeakers();

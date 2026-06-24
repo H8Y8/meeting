@@ -41,8 +41,8 @@ def _meeting_dir(meeting_id: str) -> Path:
     return MEETINGS_DIR / meeting_id
 
 
-def _meeting_meta(meeting_id: str) -> dict:
-    """Read meeting index metadata."""
+def _meeting_meta_raw(meeting_id: str) -> dict:
+    """Read meta.json without reconciliation. For internal use in completion helpers."""
     d = _meeting_dir(meeting_id)
     meta_file = d / "meta.json"
     if meta_file.exists():
@@ -54,10 +54,15 @@ def _meeting_meta(meeting_id: str) -> dict:
         "summary": bool(edits.get("summary", False)),
         "todos": bool(edits.get("todos", False)),
     }
-    # New optional fields for state machine
     meta.setdefault("last_error_at", None)
     meta.setdefault("last_error_msg", None)
     meta.setdefault("analysis_completed_at", None)
+    return meta
+
+
+def _meeting_meta(meeting_id: str) -> dict:
+    """Read meeting index metadata with reconciliation."""
+    meta = _meeting_meta_raw(meeting_id)
     meta, changed = _reconcile_status(meeting_id, meta)
     if changed:
         _save_meeting_meta(meeting_id, meta)
@@ -177,7 +182,7 @@ def _on_pipeline_complete(meeting_id: str, returncode: int, error_msg: str | Non
                 if f.is_file():
                     shutil.copy2(f, dst / f.name)
 
-    meta = _meeting_meta(meeting_id)
+    meta = _meeting_meta_raw(meeting_id)
     if returncode == 0:
         meta["status"] = "ready_for_analysis"
         meta["last_error_at"] = None
@@ -190,7 +195,7 @@ def _on_pipeline_complete(meeting_id: str, returncode: int, error_msg: str | Non
 
 
 def _on_analyze_complete(meeting_id: str, ok: bool, error_msg: str | None = None) -> None:
-    meta = _meeting_meta(meeting_id)
+    meta = _meeting_meta_raw(meeting_id)
     if ok:
         meta["status"] = "done"
         meta["analysis_completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
