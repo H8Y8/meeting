@@ -5,6 +5,7 @@ import json
 import shutil
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File
@@ -25,6 +26,12 @@ _pipeline_proc: asyncio.subprocess.Process | None = None
 _pipeline_log: list[str] = []
 _pipeline_status: str = "idle"  # idle | running | done | error
 _pipeline_meeting_id: str | None = None
+
+# Analysis state (declared here so _reconcile_status can reference these globals early)
+_analysis_log: list[str] = []
+_analysis_status: str = "idle"  # idle | running | done | error
+_analysis_meeting_id: str | None = None
+_analysis_task: asyncio.Task | None = None
 
 # Meeting status constants
 MEETING_STATUSES: tuple[str, ...] = (
@@ -139,9 +146,7 @@ def _reconcile_status(meeting_id: str, meta: dict) -> tuple[dict, bool]:
             mtime = (d / "output" / "meeting_summary.md").stat().st_mtime
             set_status(
                 "done",
-                analysis_completed_at=time.strftime(
-                    "%Y-%m-%dT%H:%M:%S", time.localtime(mtime)
-                ),
+                analysis_completed_at=datetime.fromtimestamp(mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             )
         elif has_meeting_json:
             set_status("ready_for_analysis")
@@ -160,9 +165,7 @@ def _reconcile_status(meeting_id: str, meta: dict) -> tuple[dict, bool]:
         mtime = (d / "output" / "meeting_summary.md").stat().st_mtime
         set_status(
             "done",
-            analysis_completed_at=time.strftime(
-                "%Y-%m-%dT%H:%M:%S", time.localtime(mtime)
-            ),
+            analysis_completed_at=datetime.fromtimestamp(mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
         return meta, changed
 
@@ -198,7 +201,7 @@ def _on_analyze_complete(meeting_id: str, ok: bool, error_msg: str | None = None
     meta = _meeting_meta_raw(meeting_id)
     if ok:
         meta["status"] = "done"
-        meta["analysis_completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        meta["analysis_completed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         meta["last_error_at"] = None
         meta["last_error_msg"] = None
     else:
@@ -674,11 +677,6 @@ async def update_glossary(body: dict):
 
 import httpx
 import re
-
-_analysis_log: list[str] = []
-_analysis_status: str = "idle"  # idle | running | done | error
-_analysis_meeting_id: str | None = None
-_analysis_task: asyncio.Task | None = None
 
 # AI provider config
 AI_CONFIG_PATH = BASE / "config" / "ai.json"

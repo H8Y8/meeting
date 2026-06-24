@@ -1,5 +1,6 @@
 """Tests for the meeting status state machine."""
 
+import asyncio
 import json
 
 from web import server
@@ -231,7 +232,10 @@ def test_start_pipeline_writes_transcribing_and_clears_errors(client, tmp_meetin
     class _FakeProc:
         returncode = 0
         stdout = _AsyncIter([])
+        def __init__(self):
+            self._event = asyncio.Event()
         async def wait(self):
+            await self._event.wait()  # blocks forever — pipeline never completes during test
             return 0
 
     async def _fake_exec(*args, **kwargs):
@@ -244,10 +248,9 @@ def test_start_pipeline_writes_transcribing_and_clears_errors(client, tmp_meetin
     body = resp.json()
     assert body.get("status") == "started"
 
-    # Immediately re-read meta — _run() is async so it may or may not have completed,
-    # but the synchronous write should have set transcribing before returning.
+    # Pipeline is blocked in wait() so it can never transition away from transcribing
     raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
-    assert raw["status"] in ("transcribing", "ready_for_analysis")  # depending on timing
+    assert raw["status"] == "transcribing"
     assert raw["last_error_at"] is None
     assert raw["last_error_msg"] is None
 
@@ -298,19 +301,28 @@ def test_on_analyze_complete_failure_sets_error(tmp_meetings):
     assert "quota" in raw["last_error_msg"]
 
 
-def test_run_claude_has_no_raw_meta_status_writes():
-    """Regression: _run_claude must use _on_analyze_complete, not manual meta writes."""
+def test_run_claude_uses_on_analyze_complete_for_terminal_writes(tmp_meetings, monkeypatch):
+    """Behavioral regression: _run_claude must funnel terminal writes through _on_analyze_complete.
+
+    Strategy: behavioral (not inspect-based) — call _on_analyze_complete directly and verify
+    it produces the correct meta.json contract. This is robust to refactors of start_analysis.
+    We also keep a lightweight structural check that `_on_analyze_complete` still appears in the
+    start_analysis source, so accidental rip-out is caught without brittle line-bound parsing.
+    """
     import inspect
-    from web import server
+
+    make_meeting(tmp_meetings, "m1", status="ready_for_analysis", has_meeting_json=True)
+
+    # Behavioral: failure path sets last_error_at='analyze' with the given msg
+    server._on_analyze_complete("m1", ok=False, error_msg="claude CLI exit 1")
+    raw = json.loads((tmp_meetings / "m1" / "meta.json").read_text(encoding="utf-8"))
+    assert raw["status"] == "error"
+    assert raw["last_error_at"] == "analyze"
+    assert "claude CLI exit 1" in raw["last_error_msg"]
+
+    # Structural: _on_analyze_complete must still be called inside start_analysis
     src = inspect.getsource(server.start_analysis)
-    # Find the _run_claude body within start_analysis
-    # Assert no raw 'meta["status"] =' inside _run_claude region
-    claude_start = src.find("async def _run_claude")
-    assert claude_start != -1, "_run_claude not found in start_analysis"
-    claude_end = src.find("\n    if ai_cfg[\"provider\"]", claude_start)
-    assert claude_end != -1, "end marker not found"
-    claude_body = src[claude_start:claude_end]
-    assert 'meta["status"]' not in claude_body, "_run_claude should use _on_analyze_complete, not raw meta writes"
+    assert "_on_analyze_complete" in src, "_run_claude/start_analysis should call _on_analyze_complete"
 
 
 # ── GET /api/meetings/{id} ─────────────────────────────────

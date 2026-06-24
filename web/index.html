@@ -301,12 +301,12 @@
                 @click="nextActionCta?.handler && nextActionCta.handler()"
                 :disabled="nextActionCta?.disabled"
                 :class="{
-                  'bg-emerald-600 hover:bg-emerald-700 text-white': nextActionCta?.variant === 'primary',
+                  'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer': nextActionCta?.variant === 'primary',
                   'bg-slate-300 text-slate-600 cursor-not-allowed': nextActionCta?.variant === 'muted',
-                  'bg-blue-600 hover:bg-blue-700 text-white': nextActionCta?.variant === 'secondary',
-                  'bg-red-600 hover:bg-red-700 text-white': nextActionCta?.variant === 'danger',
+                  'bg-blue-600 hover:bg-blue-700 text-white cursor-pointer': nextActionCta?.variant === 'secondary',
+                  'bg-red-600 hover:bg-red-700 text-white cursor-pointer': nextActionCta?.variant === 'danger',
                 }"
-                class="mt-3 px-4 py-2 text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                class="mt-3 px-4 py-2 text-sm font-semibold rounded-lg transition-colors"
                 x-text="nextActionCta?.label"
               ></button>
             </div>
@@ -1417,7 +1417,7 @@ function app() {
           variant: 'danger',
           handler: at === 'analyze'
             ? () => this.startAnalysis()
-            : () => this.scrollToPipelineButton(),
+            : () => this.startPipeline(),  // symmetric retry: directly restarts pipeline
         };
       }
       return null;
@@ -2139,7 +2139,7 @@ function app() {
         const firstPending = this.pipelineSteps.find(s => s.status === 'pending');
         if (firstPending) firstPending.status = 'active';
         else {
-          // All files exist but meeting still says processing — next step after last file
+          // All files exist but meeting still says transcribing — next step after last file
           const lastDone = this.pipelineSteps.findLast(s => s.status === 'done');
           const lastDoneIdx = lastDone ? this.pipelineSteps.indexOf(lastDone) : -1;
           if (lastDoneIdx + 1 < this.pipelineSteps.length) {
@@ -2251,7 +2251,7 @@ function app() {
           this.currentMeetingId = withResults?.id || this.meetings[0]?.id || null;
         }
       }
-      // If selected meeting is still processing, start polling to detect progress via files
+      // If selected meeting is still transcribing, start polling to detect progress via files
       const processingMeeting = this.meetings.find(m => m.status === 'transcribing');
       if (processingMeeting && !this.pollTimer) {
         this.currentMeetingId = processingMeeting.id;

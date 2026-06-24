@@ -16,7 +16,7 @@ python -m uvicorn web.server:app --reload --port 8000
 - `last_error_at: null`、`last_error_msg: null`
 
 ### 2. 新會議完整流程
-- [ ] 上傳新音檔 → 切到該會議 → 看到藍綠色 CTA「上傳完成，下一步：執行 Pipeline 產生逐字稿」
+- [ ] 上傳新音檔 → 切到該會議 → 看到綠色 CTA「上傳完成，下一步：執行 Pipeline 產生逐字稿」
 - [ ] 點主 CTA「開始處理這場會議」→ 滾動到 Pipeline 按鈕並 focus
 - [ ] 按 Pipeline 開跑 → CTA 變灰「處理中…」、列表 badge 變黃「transcribing」
 - [ ] Pipeline 完成 → CTA 變藍 secondary「建議先校正講者再執行 AI 分析」、主按鈕「執行 AI 分析」
