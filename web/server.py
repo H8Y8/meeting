@@ -26,13 +26,23 @@ _pipeline_log: list[str] = []
 _pipeline_status: str = "idle"  # idle | running | done | error
 _pipeline_meeting_id: str | None = None
 
+# Meeting status constants
+MEETING_STATUSES: tuple[str, ...] = (
+    "uploaded",
+    "transcribing",
+    "ready_for_analysis",
+    "analyzing",
+    "done",
+    "error",
+)
+
 
 def _meeting_dir(meeting_id: str) -> Path:
     return MEETINGS_DIR / meeting_id
 
 
-def _meeting_meta(meeting_id: str) -> dict:
-    """Read meeting index metadata."""
+def _meeting_meta_raw(meeting_id: str) -> dict:
+    """Read meta.json without reconciliation. For internal use in completion helpers."""
     d = _meeting_dir(meeting_id)
     meta_file = d / "meta.json"
     if meta_file.exists():
@@ -44,6 +54,18 @@ def _meeting_meta(meeting_id: str) -> dict:
         "summary": bool(edits.get("summary", False)),
         "todos": bool(edits.get("todos", False)),
     }
+    meta.setdefault("last_error_at", None)
+    meta.setdefault("last_error_msg", None)
+    meta.setdefault("analysis_completed_at", None)
+    return meta
+
+
+def _meeting_meta(meeting_id: str) -> dict:
+    """Read meeting index metadata with reconciliation."""
+    meta = _meeting_meta_raw(meeting_id)
+    meta, changed = _reconcile_status(meeting_id, meta)
+    if changed:
+        _save_meeting_meta(meeting_id, meta)
     return meta
 
 
@@ -51,6 +73,139 @@ def _save_meeting_meta(meeting_id: str, meta: dict):
     d = _meeting_dir(meeting_id)
     d.mkdir(parents=True, exist_ok=True)
     (d / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _reconcile_status(meeting_id: str, meta: dict) -> tuple[dict, bool]:
+    """Reconcile a meeting's persisted status against real-world state.
+
+    Returns (maybe_modified_meta, changed). Caller is responsible for writing
+    back to disk if `changed` is True.
+    """
+    changed = False
+    d = _meeting_dir(meeting_id)
+    has_meeting_json = (d / "intermediate" / "meeting.json").exists()
+    has_summary = (d / "output" / "meeting_summary.md").exists()
+    has_input = (d / "input").exists() and any((d / "input").iterdir())
+
+    original_status = meta.get("status")
+
+    def set_status(new_status, **extras):
+        nonlocal changed
+        if meta.get("status") != new_status:
+            meta["status"] = new_status
+            changed = True
+        for k, v in extras.items():
+            if meta.get(k) != v:
+                meta[k] = v
+                changed = True
+
+    # Rule 1: live pipeline takes precedence
+    if _pipeline_status == "running" and _pipeline_meeting_id == meeting_id:
+        set_status("transcribing")
+        return meta, changed
+
+    # Rule 2: live analysis takes precedence
+    if _analysis_status == "running" and _analysis_meeting_id == meeting_id:
+        set_status("analyzing")
+        return meta, changed
+
+    # Rule 3: orphan transcribing
+    if original_status == "transcribing":
+        if has_meeting_json:
+            set_status("ready_for_analysis")
+        else:
+            set_status(
+                "error",
+                last_error_at="transcribe",
+                last_error_msg="pipeline interrupted by server restart",
+            )
+        return meta, changed
+
+    # Rule 4: orphan analyzing
+    if original_status == "analyzing":
+        if has_summary:
+            set_status("done")
+        else:
+            set_status(
+                "error",
+                last_error_at="analyze",
+                last_error_msg="analysis interrupted by server restart",
+            )
+        return meta, changed
+
+    # Rule 5: legacy migration (status missing, unknown, or old "processing")
+    if original_status in (None, "unknown", "processing"):
+        if has_summary:
+            mtime = (d / "output" / "meeting_summary.md").stat().st_mtime
+            set_status(
+                "done",
+                analysis_completed_at=time.strftime(
+                    "%Y-%m-%dT%H:%M:%S", time.localtime(mtime)
+                ),
+            )
+        elif has_meeting_json:
+            set_status("ready_for_analysis")
+        elif has_input:
+            set_status("uploaded")
+        else:
+            set_status(
+                "error",
+                last_error_at=None,
+                last_error_msg="unknown legacy state",
+            )
+        return meta, changed
+
+    # Rule 6: legacy `done` without analysis_completed_at — backfill
+    if original_status == "done" and meta.get("analysis_completed_at") is None and has_summary:
+        mtime = (d / "output" / "meeting_summary.md").stat().st_mtime
+        set_status(
+            "done",
+            analysis_completed_at=time.strftime(
+                "%Y-%m-%dT%H:%M:%S", time.localtime(mtime)
+            ),
+        )
+        return meta, changed
+
+    # All other cases: status is one of MEETING_STATUSES and consistent
+    return meta, changed
+
+
+def _on_pipeline_complete(meeting_id: str, returncode: int, error_msg: str | None = None) -> None:
+    """Called by pipeline _run() after subprocess exits. Copies artifacts + writes terminal status."""
+    meeting_d = _meeting_dir(meeting_id)
+    # Copy intermediate/output results to meeting dir
+    for src_dir, sub in [(DATA_INTERMEDIATE, "intermediate"), (DATA_OUTPUT, "output")]:
+        dst = meeting_d / sub
+        dst.mkdir(parents=True, exist_ok=True)
+        if src_dir.exists():
+            for f in src_dir.iterdir():
+                if f.is_file():
+                    shutil.copy2(f, dst / f.name)
+
+    meta = _meeting_meta_raw(meeting_id)
+    if returncode == 0:
+        meta["status"] = "ready_for_analysis"
+        meta["last_error_at"] = None
+        meta["last_error_msg"] = None
+    else:
+        meta["status"] = "error"
+        meta["last_error_at"] = "transcribe"
+        meta["last_error_msg"] = error_msg or f"pipeline exited with code {returncode}"
+    _save_meeting_meta(meeting_id, meta)
+
+
+def _on_analyze_complete(meeting_id: str, ok: bool, error_msg: str | None = None) -> None:
+    meta = _meeting_meta_raw(meeting_id)
+    if ok:
+        meta["status"] = "done"
+        meta["analysis_completed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        meta["last_error_at"] = None
+        meta["last_error_msg"] = None
+    else:
+        meta["status"] = "error"
+        meta["last_error_at"] = "analyze"
+        meta["last_error_msg"] = error_msg or "analysis failed"
+    _save_meeting_meta(meeting_id, meta)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -73,6 +228,18 @@ async def list_meetings():
             meta["has_results"] = has_results
             meetings.append(meta)
     return meetings
+
+
+@app.get("/api/meetings/{meeting_id}")
+async def get_meeting(meeting_id: str):
+    """Get a single meeting's reconciled metadata."""
+    d = _meeting_dir(meeting_id)
+    if not d.exists():
+        return JSONResponse({"error": "meeting not found"}, status_code=404)
+    meta = _meeting_meta(meeting_id)
+    has_results = (d / "intermediate" / "meeting.json").exists()
+    meta["has_results"] = has_results
+    return meta
 
 
 @app.post("/api/meetings")
@@ -390,7 +557,9 @@ async def start_pipeline(body: dict | None = None):
     _pipeline_status = "running"
     _pipeline_meeting_id = meeting_id
 
-    meta["status"] = "processing"
+    meta["status"] = "transcribing"
+    meta["last_error_at"] = None
+    meta["last_error_msg"] = None
     _save_meeting_meta(meeting_id, meta)
 
     async def _run():
@@ -405,27 +574,17 @@ async def start_pipeline(body: dict | None = None):
                 text = line.decode("utf-8", errors="replace").rstrip()
                 _pipeline_log.append(text)
             await _pipeline_proc.wait()
+            error_msg = None
+            if _pipeline_proc.returncode != 0:
+                # Capture tail of log for diagnostic
+                tail = "\n".join(_pipeline_log[-5:]) if _pipeline_log else ""
+                error_msg = f"pipeline exit {_pipeline_proc.returncode}: {tail}".strip()
             _pipeline_status = "done" if _pipeline_proc.returncode == 0 else "error"
-
-            # Copy results to meeting directory
-            meeting_d = _meeting_dir(meeting_id)
-            for src_dir, sub in [(DATA_INTERMEDIATE, "intermediate"), (DATA_OUTPUT, "output")]:
-                dst = meeting_d / sub
-                dst.mkdir(parents=True, exist_ok=True)
-                if src_dir.exists():
-                    for f in src_dir.iterdir():
-                        if f.is_file():
-                            shutil.copy2(f, dst / f.name)
-
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "done" if _pipeline_proc.returncode == 0 else "error"
-            _save_meeting_meta(meeting_id, meta)
+            _on_pipeline_complete(meeting_id, _pipeline_proc.returncode, error_msg)
         except Exception as e:
             _pipeline_log.append(f"ERROR: {e}")
             _pipeline_status = "error"
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "error"
-            _save_meeting_meta(meeting_id, meta)
+            _on_pipeline_complete(meeting_id, returncode=-1, error_msg=str(e))
 
     asyncio.create_task(_run())
     return {"status": "started", "meeting_id": meeting_id, "command": " ".join(cmd)}
@@ -747,6 +906,11 @@ async def start_analysis(body: dict | None = None):
     _analysis_status = "running"
     _analysis_meeting_id = meeting_id
 
+    meta["status"] = "analyzing"
+    meta["last_error_at"] = None
+    meta["last_error_msg"] = None
+    _save_meeting_meta(meeting_id, meta)
+
     async def _run_api():
         global _analysis_status
         try:
@@ -792,7 +956,9 @@ async def start_analysis(body: dict | None = None):
                     },
                 )
                 if resp.status_code != 200:
-                    _analysis_log.append(f"  API 錯誤 {resp.status_code}: {resp.text[:500]}")
+                    err_msg = f"API 錯誤 {resp.status_code}: {resp.text[:500]}"
+                    _analysis_log.append(f"  {err_msg}")
+                    _on_analyze_complete(meeting_id, ok=False, error_msg=err_msg)
                     _analysis_status = "error"
                     return
 
@@ -841,9 +1007,7 @@ async def start_analysis(body: dict | None = None):
                 if f.is_file():
                     shutil.copy2(f, DATA_OUTPUT / f.name)
 
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "done"
-            _save_meeting_meta(meeting_id, meta)
+            _on_analyze_complete(meeting_id, ok=True)
 
             _analysis_log.append(f"分析完成！摘要 {len(sections['summary'])} 字 / "
                                  f"待辦 {len(sections['todos'])} 項 / "
@@ -853,6 +1017,7 @@ async def start_analysis(body: dict | None = None):
 
         except Exception as e:
             _analysis_log.append(f"ERROR: {e}")
+            _on_analyze_complete(meeting_id, ok=False, error_msg=str(e))
             _analysis_status = "error"
 
     async def _run_claude():
@@ -893,11 +1058,10 @@ async def start_analysis(body: dict | None = None):
                     if f.is_file():
                         shutil.copy2(f, DATA_OUTPUT / f.name)
 
-            meta = _meeting_meta(meeting_id)
-            meta["status"] = "done"
-            _save_meeting_meta(meeting_id, meta)
+            _on_analyze_complete(meeting_id, ok=(proc.returncode == 0), error_msg=None if proc.returncode == 0 else f"claude CLI exit {proc.returncode}")
         except Exception as e:
             _analysis_log.append(f"ERROR: {e}")
+            _on_analyze_complete(meeting_id, ok=False, error_msg=str(e))
             _analysis_status = "error"
 
     if ai_cfg["provider"] == "claude":

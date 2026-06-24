@@ -158,12 +158,13 @@
                     <span
                       :class="{
                         'bg-emerald-100 text-emerald-700': m.status === 'done',
-                        'bg-amber-100 text-amber-700': m.status === 'processing',
+                        'bg-amber-100 text-amber-700': m.status === 'transcribing' || m.status === 'analyzing',
+                        'bg-sky-100 text-sky-700': m.status === 'ready_for_analysis',
                         'bg-red-100 text-red-700': m.status === 'error',
                         'bg-slate-100 text-slate-500': m.status === 'uploaded',
                       }"
                       class="text-[11px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0"
-                      x-text="{ done: '已完成', processing: '處理中', error: '錯誤', uploaded: '待處理' }[m.status] || m.status"
+                      x-text="{ done: '已完成', transcribing: '處理中', analyzing: '分析中', ready_for_analysis: '待分析', error: '錯誤', uploaded: '待處理' }[m.status] || m.status"
                     ></span>
                   </div>
                 </button>
@@ -281,28 +282,33 @@
     <div x-show="tab === 'control'" x-transition>
       <div class="max-w-3xl mx-auto space-y-6">
 
-        <!-- P0: Upload-complete CTA -->
+        <!-- Status-driven next-action CTA -->
         <div
-          x-show="currentMeetingId && currentMeeting.status === 'uploaded' && pipelineStatus !== 'running'"
-          class="bg-emerald-50 border border-emerald-200 rounded-xl p-5"
+          x-show="currentMeetingId && nextActionCta"
+          :class="{
+            'bg-emerald-50 border-emerald-200': nextActionCta?.variant === 'primary',
+            'bg-slate-50 border-slate-200': nextActionCta?.variant === 'muted',
+            'bg-blue-50 border-blue-200': nextActionCta?.variant === 'secondary',
+            'bg-red-50 border-red-200': nextActionCta?.variant === 'danger',
+          }"
+          class="border rounded-xl p-5"
         >
           <div class="flex items-start gap-3">
-            <div class="w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-shrink-0">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
-            </div>
             <div class="flex-1 min-w-0">
-              <div class="text-sm font-semibold text-emerald-900">
-                上傳完成：<span x-text="currentMeeting.audio_file || ''"></span>
-              </div>
-              <div class="text-xs text-emerald-700 mt-1">下一步：執行 Pipeline 產生逐字稿</div>
+              <div class="text-sm font-semibold text-slate-900" x-text="nextActionCta?.hint"></div>
               <button
                 type="button"
-                @click="
-                  const el = document.getElementById('pipeline-start-btn');
-                  if (el) { el.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(() => el.focus(), 400); }
-                "
-                class="mt-3 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
-              >開始處理這場會議</button>
+                @click="nextActionCta?.handler && nextActionCta.handler()"
+                :disabled="nextActionCta?.disabled"
+                :class="{
+                  'bg-emerald-600 hover:bg-emerald-700 text-white': nextActionCta?.variant === 'primary',
+                  'bg-slate-300 text-slate-600 cursor-not-allowed': nextActionCta?.variant === 'muted',
+                  'bg-blue-600 hover:bg-blue-700 text-white': nextActionCta?.variant === 'secondary',
+                  'bg-red-600 hover:bg-red-700 text-white': nextActionCta?.variant === 'danger',
+                }"
+                class="mt-3 px-4 py-2 text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                x-text="nextActionCta?.label"
+              ></button>
             </div>
           </div>
         </div>
@@ -344,12 +350,13 @@
                     <span
                       :class="{
                         'bg-emerald-100 text-emerald-700': m.status === 'done',
-                        'bg-amber-100 text-amber-700': m.status === 'processing',
+                        'bg-amber-100 text-amber-700': m.status === 'transcribing' || m.status === 'analyzing',
+                        'bg-sky-100 text-sky-700': m.status === 'ready_for_analysis',
                         'bg-red-100 text-red-700': m.status === 'error',
                         'bg-slate-100 text-slate-500': m.status === 'uploaded',
                       }"
                       class="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                      x-text="{ done: '已完成', processing: '處理中', error: '錯誤', uploaded: '待處理' }[m.status] || m.status"
+                      x-text="{ done: '已完成', transcribing: '處理中', analyzing: '分析中', ready_for_analysis: '待分析', error: '錯誤', uploaded: '待處理' }[m.status] || m.status"
                     ></span>
                     <button
                       @click.stop="deleteMeeting(m.id)"
@@ -493,7 +500,7 @@
         <!-- Speaker Mapping (after pipeline done) -->
         <div
           id="speaker-mapping-section"
-          x-show="currentMeetingId && currentMeeting.status === 'done'"
+          x-show="currentMeetingId && (currentMeeting.status === 'done' || currentMeeting.status === 'ready_for_analysis')"
           class="bg-white rounded-xl border border-slate-200 p-6 transition-all"
         >
           <div class="flex items-center justify-between mb-1">
@@ -575,10 +582,10 @@
         </div>
 
         <!-- Section: AI 分析 -->
-        <div x-show="currentMeetingId && (currentMeeting.status === 'done' || currentMeeting.status === 'processing')" class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider pt-2">AI 分析</div>
+        <div x-show="currentMeetingId && (['transcribing', 'ready_for_analysis', 'analyzing', 'done', 'error'].includes(currentMeeting.status))" class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider pt-2">AI 分析</div>
 
         <!-- AI Analysis + Config merged -->
-        <div id="ai-analysis-section" x-show="currentMeetingId && (currentMeeting.status === 'done' || currentMeeting.status === 'processing')" class="bg-white rounded-xl border border-slate-200 p-6">
+        <div id="ai-analysis-section" x-show="currentMeetingId && (['transcribing', 'ready_for_analysis', 'analyzing', 'done', 'error'].includes(currentMeeting.status))" class="bg-white rounded-xl border border-slate-200 p-6">
           <div class="flex items-center justify-between mb-4">
             <h2 class="text-sm font-semibold text-slate-800">AI 會議分析</h2>
             <div class="flex items-center gap-2">
@@ -1348,7 +1355,9 @@ function app() {
       if (!this.currentMeetingId) return 0;
       const status = this.currentMeeting?.status;
       if (status === 'uploaded') return 2;
-      if (status === 'processing' || this.pipelineStatus === 'running') return 2;
+      if (status === 'transcribing') return 2;
+      if (status === 'ready_for_analysis') return 3;
+      if (status === 'analyzing') return 4;
       if (status === 'error') return 2;
       if (status !== 'done') return 0;
       if (!this.speakerMapping) return 3;
@@ -1360,6 +1369,62 @@ function app() {
       if (unfilled) return 3;
       if (!this.hasSummary) return 4;
       return 5;
+    },
+    get nextActionCta() {
+      const s = this.currentMeeting?.status;
+      if (!s) return null;
+      if (s === 'uploaded') {
+        return {
+          label: '開始處理這場會議',
+          hint: '上傳完成，下一步：執行 Pipeline 產生逐字稿',
+          disabled: false,
+          variant: 'primary',
+          handler: () => this.scrollToPipelineButton(),
+        };
+      }
+      if (s === 'transcribing') {
+        return { label: '處理中…', hint: '', disabled: true, variant: 'muted', handler: null };
+      }
+      if (s === 'ready_for_analysis') {
+        return {
+          label: '執行 AI 分析',
+          hint: '建議先校正講者再執行 AI 分析',
+          disabled: false,
+          variant: 'primary',
+          handler: () => this.startAnalysis(),
+        };
+      }
+      if (s === 'analyzing') {
+        return { label: 'AI 分析中…', hint: '', disabled: true, variant: 'muted', handler: null };
+      }
+      if (s === 'done') {
+        return {
+          label: '重新執行 AI 分析',
+          hint: this.currentMeeting?.analysis_completed_at
+            ? `上次分析：${this.currentMeeting.analysis_completed_at}`
+            : '',
+          disabled: false,
+          variant: 'secondary',
+          handler: () => this.startAnalysis(),
+        };
+      }
+      if (s === 'error') {
+        const at = this.currentMeeting?.last_error_at;
+        return {
+          label: at === 'analyze' ? '重試 AI 分析' : '重試 Pipeline',
+          hint: this.currentMeeting?.last_error_msg || '',
+          disabled: false,
+          variant: 'danger',
+          handler: at === 'analyze'
+            ? () => this.startAnalysis()
+            : () => this.scrollToPipelineButton(),
+        };
+      }
+      return null;
+    },
+    scrollToPipelineButton() {
+      const el = document.getElementById('pipeline-start-btn');
+      if (el) { el.scrollIntoView({behavior:'smooth', block:'center'}); setTimeout(() => el.focus(), 400); }
     },
     tabs: [
       { id: 'control',    label: '控制台' },
@@ -1516,6 +1581,14 @@ function app() {
     async selectMeeting(id) {
       this.currentMeetingId = id;
       localStorage.setItem('lastMeetingId', id);
+      // Fetch fresh reconciled meta and update cache
+      try {
+        const fresh = await fetch(`/api/meetings/${id}`).then(r => r.ok ? r.json() : null);
+        if (fresh && !fresh.error) {
+          const idx = this.meetings.findIndex(m => m.id === id);
+          if (idx >= 0) this.meetings[idx] = fresh;
+        }
+      } catch (e) { /* ignore — list cache is fallback */ }
       this.isLoading = true;
       await this.loadResults();
       await this.loadSpeakers();
@@ -2058,8 +2131,8 @@ function app() {
         }
       }
 
-      // Detect if pipeline is actually still running (meeting status = processing)
-      const isProcessing = this.currentMeeting.status === 'processing';
+      // Detect if pipeline is actually still running (meeting status = transcribing)
+      const isProcessing = this.currentMeeting.status === 'transcribing';
       if (isProcessing && this.pipelineStatus === 'idle') {
         this.pipelineStatus = 'running';
         // Find first non-done step and mark active
@@ -2179,7 +2252,7 @@ function app() {
         }
       }
       // If selected meeting is still processing, start polling to detect progress via files
-      const processingMeeting = this.meetings.find(m => m.status === 'processing');
+      const processingMeeting = this.meetings.find(m => m.status === 'transcribing');
       if (processingMeeting && !this.pollTimer) {
         this.currentMeetingId = processingMeeting.id;
         this.updatePipelineSteps([], st.file_steps || []);

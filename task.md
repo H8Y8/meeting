@@ -125,6 +125,52 @@
 
 ---
 
+## 參考 meetily 後可立即落地的 5 個方向
+
+更新日期：2026-06-22
+來源：分析 [Zackriya-Solutions/meetily](https://github.com/Zackriya-Solutions/meetily) 的前端 UX 設計後，整理出可在一週內挪到本專案的具體模式。
+
+### 1. 加入 meeting 狀態機，讓 UI 由單一變數驅動
+
+- 在 `data/meetings/*.json` 與 server API 加入 `status` 欄位，列舉值：
+  - `uploaded` / `transcribing` / `mapping_speakers` / `analyzing` / `done` / `failed`
+- 前端 `web/index.html` 用 `switch(meeting.status)` 決定要顯示哪個主 CTA（執行 Pipeline / 校正講者 / 執行 AI 分析 / 查看結果）。
+- 參考：meetily `RecordingStatus` enum + `page.tsx` 條件渲染。
+
+### 2. 每個分頁套用 EmptyState 範本
+
+- 模板結構：圖示 + 標題 + 一句說明 + 主 CTA + tooltip（按鈕不能按時告知原因）。
+- 套用範圍：逐字稿、摘要、待辦、決議、風險、講者映射各分頁。
+- 參考：meetily `EmptyStateSummary.tsx`（28 行）。
+
+### 3. 頁面頂端加 Stepper 進度條
+
+- 5 步：上傳 → Pipeline → 校正講者 → AI 分析 → 查看結果。
+- 三種狀態（completed / active / pending）對應顏色 + 大小；已完成步驟可點擊回跳。
+- 參考：meetily `ProgressIndicator.tsx`。
+
+### 4. Pipeline 進度顯示重做為 ChunkProgress
+
+- 後端 pipeline 每完成一個 chunk 透過 SSE / 輪詢 emit：`{chunk_id, status, text_preview, duration_ms}`。
+- 前端顯示：總進度條 + 百分比 + 四格統計卡（Completed / Processing / Pending / Failed）+ 剩餘時間估算 + 最近 10 個 chunk 的 `text_preview` 滾動清單。
+- 焦慮感降低關鍵：使用者邊跑邊看到第一段識別出什麼字。
+- 參考：meetily `ChunkProgressDisplay.tsx`。
+
+### 5. 長任務完成後 toast + 自動跳轉下一步
+
+- 每個長任務（上傳、Pipeline、AI 分析）結束顯示 toast：`成功訊息 + 「下一步」按鈕`。
+- 點 toast 按鈕直接跳到下一個 tab，並把焦點打到主 CTA。
+- 預設行為（不點 toast 也應）：N 秒後自動跳轉，例如上傳完→Pipeline 控制台。
+- 參考：meetily `ImportAudioDialog.tsx` 的 `handleImportComplete`。
+
+### 驗收標準（適用於 1-5 全部）
+
+- 任一狀態下，頁面上「下一步該做什麼」是唯一且明確的。
+- Pipeline 跑到第一個 chunk 完成時，使用者能在 UI 上看到該段 ASR 文字片段。
+- 完成任一階段不需手動切換 tab。
+
+---
+
 ## 建議實作優先順序
 
 ### 第一階段：先修正核心使用流程
